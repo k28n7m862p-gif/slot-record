@@ -1,254 +1,118 @@
-
-<!DOCTYPE html>
-<html lang="ja">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#101722">
-<title>SLOT RECORD</title>
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101722"><meta name="apple-mobile-web-app-capable" content="yes"><title>SLOT RECORD</title>
 <style>
-*{box-sizing:border-box}
-body{margin:0;background:#101722;color:#edf2f7;font-family:system-ui,sans-serif}
-main{max-width:600px;margin:auto;padding:18px}
-h1{font-size:24px;letter-spacing:3px}
-h2{font-size:17px}
-.accent{color:#5eead4}
-small,label{color:#aab7c9}
-nav{display:flex;gap:5px;margin-bottom:16px}
-button,input,select{font:inherit}
-button{border:0;border-radius:8px;padding:12px;cursor:pointer}
-nav button{flex:1;background:#202c3c;color:white;font-size:13px}
-nav button.active{background:#5eead4;color:#102522}
-.panel{background:#192333;border-radius:14px;padding:16px;margin-bottom:14px}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-label{display:block;font-size:12px;margin-bottom:6px}
-input,select{width:100%;min-width:0;background:#101722;color:white;border:1px solid #425168;border-radius:8px;padding:12px;font-size:16px}
-.primary{background:#5eead4;color:#102522;font-weight:bold;width:100%;margin-top:15px}
-.amount{font-size:32px;font-weight:bold;margin:10px 0}
-.value{font-size:21px;font-weight:bold;margin:6px 0}
-.plus{color:#5eead4}
-.minus{color:#fda4af}
-.entry{padding:15px 0;border-bottom:1px solid #344155}
-.sub{font-size:12px;color:#94a3b8;line-height:1.8}
-.action{background:#344155;color:white;margin:8px 8px 0 0}
+*{box-sizing:border-box}body{color-scheme:dark;margin:0;background:#101722;color:#f4f7fe;font:16px system-ui;font-variant-numeric:tabular-nums}main{max-width:640px;padding:18px;margin:auto}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:6px}header{padding:10px 0 20px;letter-spacing:2px;font-size:21px}em,.pos{color:#65eed4;font-style:normal}.neg{color:#ffacbb}button,input,select{min-width:0;font:inherit;border:1px solid #354459;border-radius:10px;padding:10px;background:#101722;color:inherit;min-height:45px}button{cursor:pointer;background:#213044;padding:10px;font-size:14px}nav button{flex:1;padding:6px 0}button.active,.save{background:#65eed4;color:#08241f;font-weight:bold}section,form{padding:16px;background:#192434;border-radius:16px;margin:14px 0}h2{font-size:18px;margin:0 0 10px;overflow-wrap:anywhere}small,label,p{font-size:13px;color:#bac8db}p{line-height:1.7}input,select,.save{width:100%;margin:5px 0 10px}input{color:white}input:focus{outline:2px solid #65eed4}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}.grid b{display:block;font-size:18px;margin:3px 0 7px;overflow-wrap:anywhere}.big{font-size:30px;font-weight:750;margin:5px 0 12px}summary{cursor:pointer;padding:12px 0}#choices{max-height:220px;overflow:auto}#choices button{text-align:left;display:block;width:100%;margin-bottom:3px}#choices small{float:right}#preview{padding:12px;background:#101722;border-radius:12px;margin:10px 0}#bar{margin-top:14px}#bar label{flex:1}#bar input{padding:5px}#bar select{padding:5px}.save{font-size:16px}#warn{color:#ffcb8e}hr{border:0;border-top:1px solid #354459}
 </style>
-</head>
-<body>
-<main>
-<h1>SLOT <span class="accent">RECORD</span></h1>
-<p class="sub">PERSONAL DATA / Ver.0.3</p>
-<nav>
-<button data-tab="home">ホーム</button>
-<button data-tab="add">収支入力</button>
-<button data-tab="history">履歴</button>
-<button data-tab="stats">機種別</button>
-</nav>
-<div id="screen"></div>
-</main>
+<main><header><b>SLOT <em>RECORD</em></b><small>v0.4</small></header><nav></nav><div id="bar" class="row"></div><div id="view"></div><p>記録はこのブラウザに保存。交換額は端数を含む評価額、機械割は3枚掛けでゲーム数を入力した記録から推定。</p></main>
 <script>
-const key="slotRecordV03";
-let records=[];
-try{
- records=JSON.parse(localStorage.getItem(key)||"[]");
- if(!Array.isArray(records))records=[];
-}catch(e){records=[]}
-let tab="home",editing=-1;
-const machines=[
-"ディスクアップ2",
-"ディスクアップ ULTRAREMIX",
-"ヴァーサスリヴァイズ",
-"新ハナビ",
-"スマスロ北斗の拳",
-"モンキーターンV",
-"マイジャグラーV",
-"アイムジャグラーEX"
-];
-const screen=document.getElementById("screen");
-const fmt=n=>Math.round(n).toLocaleString("ja-JP");
-const yen=n=>(n>0?"+":"")+fmt(n)+"円";
-const cls=n=>n>=0?"plus":"minus";
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-function save(next){
- try{
- localStorage.setItem(key,JSON.stringify(next));
- records=next;
- return true;
- }catch(e){
- alert("保存できませんでした。");
- return false;
- }
+// 外部の機種一覧が取得できない場合は同梱版を使う
+let master=[{"name":"押忍！番長番付","release":"2026-12-07","aliases":["ばんちょう"]},{"name":"スマスロ 快盗天使ツインエンジェル2","release":"2026-12-07","aliases":["ついん"]},{"name":"Lアサルトリリィ","release":"2026-12-07","aliases":[]},{"name":"スマスロゼーガペインETR","release":"2026-12-07","aliases":[]},{"name":"Lアカマター","release":"2026-12-07","aliases":[]},{"name":"ハイハイシオサイRe","release":"2026-11-16","aliases":[]},{"name":"Lゴジラ対エヴァンゲリオン2","release":"2026-11-02","aliases":["ゴジエヴァ"]},{"name":"スマスロ ラグナドール","release":"2026-11-02","aliases":[]},{"name":"L聖闘士星矢 黄金十二宮","release":"2026-11-02","aliases":["せいや"]},{"name":"L牙狼 闇を照らす者","release":"2026-11-02","aliases":["がろ"]},{"name":"スロット Vivy","release":"2026-11-02","aliases":["ヴィヴィ"]},{"name":"Lガンゲイル・オンライン","release":"2026-11-02","aliases":["GGO"]},{"name":"Lウミンチュ","release":"2026-10-19","aliases":[]},{"name":"L魔法少女にあこがれて","release":"2026-10-19","aliases":["まほあこ"]},{"name":"マイジャグラーVI","release":"2026-10-05","aliases":["マイジャグ6","まいじゃぐろく"]},{"name":"スマスロ 獣王","release":"2026-10-05","aliases":["じゅうおう"]},{"name":"スマスロ モンスターハンターライズ：サンブレイク","release":"2026-10-05","aliases":["モンハン"]},{"name":"スマスロパリピ孔明","release":"2026-10-05","aliases":["こうめい"]},{"name":"L転生王女と天才令嬢の魔法革命","release":"2026-10-05","aliases":["転天"]},{"name":"スマスロ リコリス・リコイル","release":"2026-09-07","aliases":["リコリコ"]},{"name":"スマスロ タコスロ","release":"2026-09-07","aliases":[]},{"name":"L彼女、お借りします","release":"2026-09-07","aliases":["かのかり"]},{"name":"パチスロ見える子ちゃん","release":"2026-09-07","aliases":["みえるこ"]},{"name":"L青春ブタ野郎はバニーガール先輩の夢を見ない","release":"2026-09-07","aliases":["青ブタ","あおぶた"]},{"name":"モグモグ風林火山 大海戦の巻","release":"2026-09-07","aliases":[]},{"name":"Lパチスロ喰霊-零-Re","release":"2026-08-17","aliases":["がれい"]},{"name":"スマスロ ストリートファイター6","release":"2026-08-03","aliases":["スト6"]},{"name":"スマスロ とある魔術の禁書目録2","release":"2026-08-03","aliases":["インデックス"]},{"name":"スマスロ やじきた道中記参る！","release":"2026-08-03","aliases":[]},{"name":"L邪神ちゃんドロップキック","release":"2026-08-03","aliases":["じゃしん"]},{"name":"スロット ワールドダイスター","release":"2026-08-03","aliases":[]},{"name":"Lすーぱぁびん娘","release":"2026-08-03","aliases":[]},{"name":"スマスロ とんでもスキルで異世界放浪メシ","release":"2026-08-03","aliases":[]},{"name":"パチスロ からくりサーカス2","release":"2026-07-06","aliases":["からさー"]},{"name":"スマスロケロット5BT","release":"2026-07-06","aliases":[]},{"name":"戦国コレクション6","release":"2026-07-06","aliases":["戦コレ"]},{"name":"L南国育ち SPECIAL","release":"2026-07-06","aliases":["なんごく"]},{"name":"ヤバチバ","release":"2026-07-06","aliases":[]},{"name":"ローティス","release":"2026-07-06","aliases":[]},{"name":"L ULTRAMAN 最終決戦","release":"2026-07-06","aliases":["ウルトラマン"]},{"name":"スマート沖スロ ダークハイビ","release":"2026-06-22","aliases":[]},{"name":"L戦国乙女5 業火を穿つ宿焔の双刃","release":"2026-06-08","aliases":["せんごくおとめ"]},{"name":"スロット ソードアート・オンラインII","release":"2026-06-08","aliases":["SAO2"]},{"name":"LBスロットGALFY","release":"2026-05-25","aliases":["ガルフィー"]},{"name":"スマスロ ミリオンゴッド 神々の軌跡","release":"2026-04-20","aliases":["GOD"]},{"name":"スマスロ サンダーV","release":"2026-03-02","aliases":["さんだーぶい"]},{"name":"スマスロ 甲鉄城のカバネリ 海門決戦","release":"2026-03-02","aliases":["うなと"]},{"name":"スマスロ ハナビ","release":"2026-02-02","aliases":["花火"]},{"name":"L炎炎ノ消防隊2","release":"2026-02-02","aliases":["えんえん"]},{"name":"スマスロ 北斗の拳 転生の章2","release":"2026-01-05","aliases":["ほくと","転生2"]},{"name":"L革命機ヴァルヴレイヴ2","release":"2025-11-04","aliases":["ヴヴヴ2"]},{"name":"ネオアイムジャグラーEX","release":"2025-09-01","aliases":["ネオアイム"]},{"name":"スマスロ マギアレコード","release":"2025-04-07","aliases":["マギレコ"]},{"name":"L東京喰種","release":"2025-02-03","aliases":["ぐーる","グール","とうきょう"]},{"name":"ディスクアップ ULTRAREMIX","release":"2025-01-20","aliases":["ウルトラ","DU","ウルリミ"]},{"name":"スマスロ ゴッドイーター リザレクション","release":"2024-07-22","aliases":["GE"]},{"name":"沖ドキ！BLACK","release":"2024-07-01","aliases":["おきどき"]},{"name":"ジャグラーガールズSS","release":"2024-04-08","aliases":[]},{"name":"モンキーターンV","release":"2023-12-04","aliases":["モンキー5"]},{"name":"ゴーゴージャグラー3","release":"2023-07-03","aliases":["ゴージャグ"]},{"name":"スマスロ北斗の拳","release":"2023-04-03","aliases":["ほくと"]},{"name":"ハッピージャグラーV III","release":"2022-10-24","aliases":["ハピジャグ"]},{"name":"ディスクアップ2","release":"2022-01-24","aliases":["DU2"]},{"name":"ヴァーサスリヴァイズ","release":"2022-01-11","aliases":["バーサス","ばーさすりばいず","VS"]},{"name":"マイジャグラーV","release":"2021-12-06","aliases":["マイジャグ5"]},{"name":"ファンキージャグラー2","release":"2021-10-04","aliases":["ファンキー"]},{"name":"新ハナビ","release":"2021-07-05","aliases":["新花火","しんはなび"]},{"name":"アイムジャグラーEX","release":"2020-12-14","aliases":["アイジャグ"]}]
+const $=s=>document.querySelector(s),view=$('#view'),bar=$('#bar'),key='slotRecordV03'
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+let list=[],locked=false
+try{list=JSON.parse(localStorage.getItem(key)||'[]');if(!Array.isArray(list)||list.some(r=>!r?.machine||!r.date||!(r.exchange>0)))throw Error()}catch{locked=true;list=[];alert('保存データを読めないため上書きを停止しました')}
+function save(rows){
+ if(locked)return alert('保存を停止中です')
+ try{localStorage.setItem(key,JSON.stringify(rows));list=rows;return true}catch{alert('保存に失敗しました。入力内容を控えてください')}
 }
+const fmt=n=>Math.round(n).toLocaleString('ja-JP'),money=n=>(Math.round(n)>0?'+':'')+fmt(n)+'円',tone=n=>n<0?'neg':n>0?'pos':'',dur=n=>Math.floor(n/60)+'時間'+n%60+'分'
+const item=(k,v)=>'<div><small>'+k+'</small><b>'+v+'</b></div>',big=n=>'<div class="big '+tone(n)+'">'+money(n)+'</div>'
+// 時刻は分に統一。時給は時間がそろった記録だけで集計
+function mins(s){let [h,m]=s.split(':');return h*60+Number(m)}
 function calc(r){
- const input=r.cash/1000*r.lend+r.stock;
- const diff=r.medals-input;
- const recovery=r.medals/r.exchange*1000;
- const cost=r.cash+r.stock/r.exchange*1000;
- const profit=recovery-cost;
- const bet=r.games*3;
- return {input,diff,recovery,cost,profit,bet};
+ let cost=r.cash+r.stock*1000/r.exchange,out=r.medals*1000/r.exchange,input=r.cash*r.lend/1000+r.stock
+ let stay=r.start&&r.end?mins(r.end)-mins(r.start):0
+ return {p:out-cost,cost,out,input,d:r.medals-input,stay,play:stay-(r.lunch||0)-(r.rest||0)}
 }
-function total(list){
- let p=0,d=0,g=0,b=0,md=0,w=0,l=0,c=0,o=0;
- list.forEach(r=>{
- const x=calc(r);
- p+=x.profit;d+=x.diff;g+=r.games;
- c+=x.cost;o+=x.recovery;
- if(r.games>0){b+=x.bet;md+=x.diff}
- if(x.profit>0.00001)w++;
- else if(x.profit< -0.00001)l++;
- });
- return {p,d,g,w,l,c,o,
- win:list.length?(w/list.length*100).toFixed(1)+"%":"—",
- rate:b?((b+md)/b*100).toFixed(2)+"%":"—",
- recovery:c?(o/c*100).toFixed(1)+"%":"—"};
-}
-function stat(name,value,color=""){
- return `<div><small>${name}</small><div class="value ${color}">${value}</div></div>`;
-}
-function go(t){
- tab=t;
- document.querySelectorAll("nav button").forEach(b=>
- b.classList.toggle("active",b.dataset.tab===t));
- render();
-}
-function field(name,label,value,min=0,step=1){
- return `<div><label>${label}</label><input name="${name}" type="number" inputmode="decimal" min="${min}" step="${step}" value="${value}" required></div>`;
-}
-function render(){
- if(tab==="home"){
- const t=total(records);
- screen.innerHTML=`
- <div class="panel">
- <small>累計収支（交換評価額）</small>
- <div class="amount ${cls(t.p)}">${yen(t.p)}</div>
- <div class="grid">
- ${stat("総投資相当額",fmt(t.c)+"円")}
- ${stat("総回収相当額",fmt(t.o)+"円")}
- ${stat("勝率",t.win)}
- ${stat("回収率",t.recovery)}
- ${stat("総ゲーム数",fmt(t.g)+"G")}
- ${stat("総差枚数",fmt(t.d)+"枚")}
- ${stat("推定機械割",t.rate)}
- ${stat("実戦回数",records.length+"回")}
- </div></div>
- <div class="panel">${t.w}勝 ${t.l}敗 ${records.length-t.w-t.l}分</div>
- <button class="primary" id="add">＋ 収支を記録</button>`;
- document.getElementById("add").onclick=()=>{editing=-1;go("add")};
+function report(rows){
+ let p=0,c=0,o=0,d=0,g=0,gd=0,w=0,l=0,t=0,s=0,tp=0,tg=0,gt=0,count=0
+ for(let r of rows){
+ let x=calc(r);p+=x.p;c+=x.cost;o+=x.out;d+=x.d
+ if(x.p>1e-6)w++;if(x.p< -1e-6)l++
+ if(r.games>0){g+=r.games;gd+=x.d}
+ if(x.play>0){count++;t+=x.play;s+=x.stay;tp+=x.p;if(r.games>0){tg+=r.games;gt+=x.play}}
  }
- else if(tab==="add"){
- const last=records[records.length-1];
- const now=new Date();
- const date=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-"+String(now.getDate()).padStart(2,"0");
- const r=records[editing]||{
- date,machine:machines[0],
- lend:last?.lend||46,
- exchange:last?.exchange||52,
- cash:0,stock:0,medals:0,games:0};
- screen.innerHTML=`
- <form id="form" class="panel">
- <h2>${editing>=0?"記録を編集":"新規実戦記録"}</h2>
- <label>日付</label>
- <input name="date" type="date" value="${esc(r.date)}" required>
- <br><br>
- <label>機種名（選択・直接入力）</label>
- <input name="machine" list="machines" value="${esc(r.machine)}" required>
- <datalist id="machines">
- ${machines.map(m=>`<option value="${esc(m)}">`).join("")}
- </datalist><br><br>
- <div class="grid">
- ${field("lend","千円あたり貸出枚数",r.lend,1)}
- ${field("exchange","千円あたり交換枚数",r.exchange,0.01,0.01)}
- ${field("cash","現金投資（円）",r.cash)}
- ${field("stock","貯メダル投資（枚）",r.stock)}
- ${field("medals","回収メダル（枚）",r.medals)}
- ${field("games","総ゲーム数",r.games)}
- </div>
- <br><div id="preview" class="panel" style="background:#101722"></div>
- <button class="primary" type="submit">記録を保存</button>
- </form>`;
- const f=document.getElementById("form");
- function read(){
- const data=Object.fromEntries(new FormData(f));
- for(const k of ["lend","exchange","cash","stock","medals","games"])data[k]=Number(data[k]);
- data.machine=data.machine.trim();
- return data;
+ return '<small>収支（交換評価額）</small>'+big(p)+'<div class="grid">'+item('投資相当額',fmt(c)+'円')+item('回収相当額',fmt(o)+'円')+item('勝率',rows.length?(100*w/rows.length).toFixed(1)+'%':'—')+item('回収率',c?(100*o/c).toFixed(1)+'%':'—')+item('合計ゲーム数',fmt(g)+'G')+item('差枚数',fmt(d)+'枚')+item('推定機械割',g?(100+100*gd/(3*g)).toFixed(2)+'%':'—')+item('記録 '+rows.length+'件',w+'勝 '+l+'敗 '+(rows.length-w-l)+'分')+'</div><hr><p>時間入力済み '+count+'件 ／ '+rows.length+'件</p><div class="grid">'+item('実遊技時間',t?dur(t):'—')+item('滞在時間',s?dur(s):'—')+item('実遊技時給',t?money(tp*60/t):'—')+item('滞在時給',s?money(tp*60/s):'—')+item('消化速度',gt?(60*tg/gt).toFixed(1)+' G/h':'—')+item('合計休憩',t?(s-t)+'分':'—')+'</div>'
+}
+const rates=['20スロ','10スロ','5スロ','2スロ','その他','未分類'],tabs=['ホーム','収支入力','履歴','機種別']
+let rate='',month='',page=0
+const options=(a,v)=>a.map(x=>'<option '+(x===v?'selected':'')+'>'+x+'</option>').join('')
+function go(n,i=-1){
+ page=n
+ $('nav').innerHTML=tabs.map((x,j)=>'<button class="'+(j===n?'active':'')+'" onclick="go('+j+')">'+x+'</button>').join('')
+ bar.innerHTML=''
+ if(n===1)return form(i)
+ bar.innerHTML='<label>貸出区分<select><option value="">全区分</option>'+options(rates,rate)+'</select></label><label>対象月<input type="month" value="'+month+'"></label><button style="margin-top:13px" onclick="month=rate=\'\';go(page)">全期間<br>全区分</button>'
+ $('#bar select').onchange=e=>{rate=e.target.value;go(n)}
+ $('#bar input').onchange=e=>{month=e.target.value;go(n)}
+ let a=list.map((r,id)=>({...r,id})).filter(r=>(!rate||(r.rate||'未分類')===rate)&&r.date.startsWith(month)).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id)
+ let html=''
+ if(!n)html='<section>'+report(a)+'</section><button class="save" onclick="go(1)">＋ 収支を記録</button>'
+ if(n===2)for(let r of a){
+ let x=calc(r)
+ html+='<section><p>'+esc(r.date)+' ・ '+esc(r.rate||'未分類')+'</p><h2>'+esc(r.machine)+'</h2>'+big(x.p)+'<p>'+r.lend+'枚貸し ／ '+r.exchange+'枚交換<br>現金 '+fmt(r.cash)+'円 ・ 貯メダル '+fmt(r.stock)+'枚<br>回収 '+fmt(r.medals)+'枚 ・ 差枚 '+fmt(x.d)+'枚 ／ '+fmt(r.games)+'G'+(x.play>0?'<br>'+esc(r.start)+'〜'+esc(r.end)+' ・ 実遊技 '+dur(x.play)+' ・ 時給 '+money(x.p*60/x.play):'')+'</p><div class="row"><button onclick="go(1,'+r.id+')">編集</button><button class="neg" onclick="removeRow('+r.id+')">削除</button></div></section>'
+ }
+ if(n===3)for(let name of new Set(a.map(r=>r.machine)))html+='<section><h2>'+esc(name)+'</h2>'+report(a.filter(r=>r.machine===name))+'</section>'
+ view.innerHTML=html||'<p>該当する記録がありません</p>'
+}
+function removeRow(i){if(confirm('この記録を削除しますか？')&&save(list.filter((_,j)=>i!==j)))go(2)}
+// ひらがな・カタカナ、全角・半角と空白の違いを吸収
+const norm=s=>s.normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96)).replace(/[\s・！!ー]/g,'')
+function form(i){
+ let last=list.at(-1),r=list[i]||{date:new Date().toLocaleDateString('sv-SE'),rate:last?last.rate||'未分類':'20スロ',lend:last?.lend||46,exchange:last?.exchange||52}
+ function field(k,title,type='number'){
+ return '<label>'+title+'<input name="'+k+'" type="'+type+'" value="'+esc(r[k]||'')+'" '+(type==='number'?'placeholder="0" max="99999999" min="'+(k==='exchange'?0.01:k==='lend'?1:0)+'" step="'+(k==='exchange'?0.01:1)+'" inputmode="'+(k==='exchange'?'decimal':'numeric')+'"':type==='date'?'required':'')+'></label>'
+ }
+ view.innerHTML='<form><h2>'+(i<0?'収支を記録':'記録を編集')+'</h2>'+field('date','日付','date')+'<label>機種名<input name="machine" autocomplete="off" required maxlength="100" placeholder="機種名や略称で検索" value="'+esc(r.machine||'')+'"></label><div id="choices"></div><label>貸出区分<select name="rate">'+options(rates,r.rate||'未分類')+'</select></label><div class="grid">'+field('lend','千円あたり貸出枚数')+field('exchange','千円あたり交換枚数')+field('cash','現金投資（円）')+field('stock','貯メダル投資（枚）')+field('medals','回収メダル（枚）')+field('games','総ゲーム数（任意）')+'</div><details '+(r.start?'open':'')+'><summary>遊技時間・休憩（任意）</summary><div class="grid">'+field('start','開始時刻','time')+field('end','終了時刻','time')+field('lunch','昼休憩（分）')+field('rest','その他休憩（分）')+'</div></details><div id="warn" role="alert"></div><div id="preview"></div><button class="save">記録を保存</button><button type="button" onclick="go(2)">キャンセル</button></form>'
+ const f=$('form'),el=f.elements,q=el.machine,box=$('#choices')
+ function entries(){
+ let names=new Set(master.map(a=>a.name))
+ return [...master,...[...new Set(list.map(a=>a.machine))].filter(n=>!names.has(n)).map(name=>({name,aliases:[],release:''}))]
+ }
+ function suggest(){
+ let v=norm(q.value);box.replaceChildren()
+ for(let a of entries().filter(a=>[a.name,...a.aliases].some(x=>norm(x).includes(v)))){
+ let b=document.createElement('button');b.type='button';b.innerHTML='<small>'+esc(a.release||'履歴')+'</small>'+esc(a.name)
+ b.onclick=()=>{q.value=a.name;box.replaceChildren()};box.append(b)
+ }
+ if(!box.children.length)box.textContent='この名前で直接登録できます'
+ box.scrollTop=0
+ }
+ q.onfocus=()=>{q.select();suggest()};q.oninput=suggest
+ f.onpointerdown=e=>{if(e.target!==q&&!box.contains(e.target))box.replaceChildren()}
+ el.rate.onchange=()=>{
+ let v=el.rate.value,prev=list.slice().reverse().find(a=>a.rate===v),base={'20スロ':[46,52],'10スロ':[100,112],'5スロ':[200,224],'2スロ':[500,560]}[v]
+ if(!prev&&!base&&v==='未分類')return
+ el.lend.value=prev?.lend??base?.[0]??'';el.exchange.value=prev?.exchange??base?.[1]??''
+ preview()
+ }
+ for(let a of f.querySelectorAll('input[type=number]')){
+ a.onfocus=()=>a.select()
+ a.oninput=()=>{if(/^0+\d/.test(a.value))a.value=a.value.replace(/^0+(?=\d)/,'')}
  }
  function preview(){
- const a=read();
- if(a.exchange<=0||a.lend<=0)return;
- const x=calc(a);
- document.getElementById("preview").innerHTML=`
- <small>今回の収支（交換評価額）</small>
- <div class="amount ${cls(x.profit)}">${yen(x.profit)}</div>
- <div class="grid">
- ${stat("投資枚数",fmt(x.input)+"枚")}
- ${stat("差枚数",fmt(x.diff)+"枚",cls(x.diff))}
- ${stat("回収相当額",fmt(x.recovery)+"円")}
- ${stat("推定機械割",x.bet?((x.bet+x.diff)/x.bet*100).toFixed(2)+"%":"—")}
- </div>`;
+ let a=Object.fromEntries(new FormData(f))
+ for(let k of ['lend','exchange','cash','stock','medals','games','lunch','rest'])a[k]=Number(a[k])
+ a.machine=a.machine.trim()
+ let x=calc(a),error=''
+ if(!a.lend||!a.exchange)error='貸出・交換枚数を入力してください'
+ else if((a.start||a.end||a.lunch||a.rest)&&(!a.start||!a.end||x.play<=0))error='同日内の開始・終了時刻と休憩時間を確認してください'
+ else if(a.games&&x.d< -3*a.games)error='差枚数とゲーム数を確認してください'
+ $('#warn').textContent=error
+ $('#preview').innerHTML=error?'':big(x.p)+'<div class="grid">'+item('投資枚数',fmt(x.input)+'枚')+item('差枚数',fmt(x.d)+'枚')+item('回収相当額',fmt(x.out)+'円')+item('推定機械割',a.games?(100+100*x.d/(3*a.games)).toFixed(2)+'%':'—')+(x.play>0?item('実遊技',dur(x.play))+item('滞在',dur(x.stay))+item('実遊技時給',money(x.p*60/x.play))+item('滞在時給',money(x.p*60/x.stay)):'')+'</div>'
+ return error?null:a
  }
- f.oninput=preview;
- preview();
+ f.oninput=preview;preview()
  f.onsubmit=e=>{
- e.preventDefault();
- const a=read();
- if(!a.machine)return alert("機種名を入力してください");
- if(a.games>0&&calc(a).diff< -a.games*3)
- return alert("差枚数とゲーム数を確認してください");
- const next=records.slice();
- if(editing>=0)next[editing]=a;
- else next.push(a);
- if(save(next)){editing=-1;go("home")}
- };
- }
- else if(tab==="history"){
- screen.innerHTML=`<div class="panel"><h2>実戦履歴</h2>
- ${records.length?records.map((r,i)=>({...r,i})).sort((a,b)=>b.date.localeCompare(a.date)||b.i-a.i).map(r=>{
- const x=calc(r);
- return `<div class="entry">
- <small>${esc(r.date)}</small>
- <h2>${esc(r.machine)}</h2>
- <div class="value ${cls(x.profit)}">${yen(x.profit)}</div>
- <div class="sub">現金投資 ${fmt(r.cash)}円<br>
- 貯メダル投資 ${fmt(r.stock)}枚<br>
- 回収 ${fmt(r.medals)}枚 ／ ${fmt(r.games)}G<br>
- 差枚 ${fmt(x.diff)}枚<br>
- ${r.lend}枚貸し ／ ${r.exchange}枚交換（千円あたり）</div>
- <button class="action" data-edit="${r.i}">編集</button>
- <button class="action" data-delete="${r.i}">削除</button>
- </div>`;
- }).join(""):"まだ記録がありません"}</div>`;
- screen.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{editing=Number(b.dataset.edit);go("add")});
- screen.querySelectorAll("[data-delete]").forEach(b=>b.onclick=()=>{
- if(confirm("この記録を削除しますか？")){
- const next=records.slice();
- next.splice(Number(b.dataset.delete),1);
- if(save(next))render();
- }});
- }
- else if(tab==="stats"){
- const names=[...new Set(records.map(r=>r.machine))];
- screen.innerHTML=`<h2>機種別成績</h2>
- ${names.length?names.map(n=>{
- const a=records.filter(r=>r.machine===n),t=total(a);
- return `<div class="panel">
- <h2>${esc(n)}</h2>
- <div class="amount ${cls(t.p)}">${yen(t.p)}</div>
- <div class="grid">
- ${stat("実戦回数",a.length+"回")}
- ${stat("勝率",t.win)}
- ${stat("総ゲーム数",fmt(t.g)+"G")}
- ${stat("総差枚数",fmt(t.d)+"枚")}
- ${stat("推定機械割",t.rate)}
- ${stat("回収率",t.recovery)}
- </div></div>`;
- }).join(""):"まだ記録がありません"}`;
+ e.preventDefault();let a=preview();if(!a)return
+ if(!a.machine||!(a.cash||a.stock||a.medals||a.games))return alert('機種名と実戦データを入力してください')
+ let match=entries().find(b=>[b.name,...b.aliases].some(x=>norm(x)===norm(a.machine)))
+ if(match&&a.machine!==r.machine)a.machine=match.name
+ let rows=list.slice();rows[i<0?rows.length:i]=a
+ if(save(rows)){rate=month='';go(0)}
  }
 }
-document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{editing=-1;go(b.dataset.tab)});
-go("home");
-</script>
-</body>
-</html>
-
+go(0)
+if(location.protocol.startsWith('http'))fetch('./machines.json',{cache:'no-cache'}).then(r=>r.json()).then(a=>{
+ if(a.length&&a.every(x=>typeof x.name==='string'&&typeof x.release==='string'&&Array.isArray(x.aliases)&&x.aliases.every(y=>typeof y==='string')))master=a.sort((x,y)=>y.release.localeCompare(x.release))
+}).catch(()=>{})
+</script></html>
