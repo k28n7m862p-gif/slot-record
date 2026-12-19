@@ -1,1 +1,254 @@
 
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#101722">
+<title>SLOT RECORD</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101722;color:#edf2f7;font-family:system-ui,sans-serif}
+main{max-width:600px;margin:auto;padding:18px}
+h1{font-size:24px;letter-spacing:3px}
+h2{font-size:17px}
+.accent{color:#5eead4}
+small,label{color:#aab7c9}
+nav{display:flex;gap:5px;margin-bottom:16px}
+button,input,select{font:inherit}
+button{border:0;border-radius:8px;padding:12px;cursor:pointer}
+nav button{flex:1;background:#202c3c;color:white;font-size:13px}
+nav button.active{background:#5eead4;color:#102522}
+.panel{background:#192333;border-radius:14px;padding:16px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+label{display:block;font-size:12px;margin-bottom:6px}
+input,select{width:100%;min-width:0;background:#101722;color:white;border:1px solid #425168;border-radius:8px;padding:12px;font-size:16px}
+.primary{background:#5eead4;color:#102522;font-weight:bold;width:100%;margin-top:15px}
+.amount{font-size:32px;font-weight:bold;margin:10px 0}
+.value{font-size:21px;font-weight:bold;margin:6px 0}
+.plus{color:#5eead4}
+.minus{color:#fda4af}
+.entry{padding:15px 0;border-bottom:1px solid #344155}
+.sub{font-size:12px;color:#94a3b8;line-height:1.8}
+.action{background:#344155;color:white;margin:8px 8px 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1>SLOT <span class="accent">RECORD</span></h1>
+<p class="sub">PERSONAL DATA / Ver.0.3</p>
+<nav>
+<button data-tab="home">ホーム</button>
+<button data-tab="add">収支入力</button>
+<button data-tab="history">履歴</button>
+<button data-tab="stats">機種別</button>
+</nav>
+<div id="screen"></div>
+</main>
+<script>
+const key="slotRecordV03";
+let records=[];
+try{
+ records=JSON.parse(localStorage.getItem(key)||"[]");
+ if(!Array.isArray(records))records=[];
+}catch(e){records=[]}
+let tab="home",editing=-1;
+const machines=[
+"ディスクアップ2",
+"ディスクアップ ULTRAREMIX",
+"ヴァーサスリヴァイズ",
+"新ハナビ",
+"スマスロ北斗の拳",
+"モンキーターンV",
+"マイジャグラーV",
+"アイムジャグラーEX"
+];
+const screen=document.getElementById("screen");
+const fmt=n=>Math.round(n).toLocaleString("ja-JP");
+const yen=n=>(n>0?"+":"")+fmt(n)+"円";
+const cls=n=>n>=0?"plus":"minus";
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function save(next){
+ try{
+ localStorage.setItem(key,JSON.stringify(next));
+ records=next;
+ return true;
+ }catch(e){
+ alert("保存できませんでした。");
+ return false;
+ }
+}
+function calc(r){
+ const input=r.cash/1000*r.lend+r.stock;
+ const diff=r.medals-input;
+ const recovery=r.medals/r.exchange*1000;
+ const cost=r.cash+r.stock/r.exchange*1000;
+ const profit=recovery-cost;
+ const bet=r.games*3;
+ return {input,diff,recovery,cost,profit,bet};
+}
+function total(list){
+ let p=0,d=0,g=0,b=0,md=0,w=0,l=0,c=0,o=0;
+ list.forEach(r=>{
+ const x=calc(r);
+ p+=x.profit;d+=x.diff;g+=r.games;
+ c+=x.cost;o+=x.recovery;
+ if(r.games>0){b+=x.bet;md+=x.diff}
+ if(x.profit>0.00001)w++;
+ else if(x.profit< -0.00001)l++;
+ });
+ return {p,d,g,w,l,c,o,
+ win:list.length?(w/list.length*100).toFixed(1)+"%":"—",
+ rate:b?((b+md)/b*100).toFixed(2)+"%":"—",
+ recovery:c?(o/c*100).toFixed(1)+"%":"—"};
+}
+function stat(name,value,color=""){
+ return `<div><small>${name}</small><div class="value ${color}">${value}</div></div>`;
+}
+function go(t){
+ tab=t;
+ document.querySelectorAll("nav button").forEach(b=>
+ b.classList.toggle("active",b.dataset.tab===t));
+ render();
+}
+function field(name,label,value,min=0,step=1){
+ return `<div><label>${label}</label><input name="${name}" type="number" inputmode="decimal" min="${min}" step="${step}" value="${value}" required></div>`;
+}
+function render(){
+ if(tab==="home"){
+ const t=total(records);
+ screen.innerHTML=`
+ <div class="panel">
+ <small>累計収支（交換評価額）</small>
+ <div class="amount ${cls(t.p)}">${yen(t.p)}</div>
+ <div class="grid">
+ ${stat("総投資相当額",fmt(t.c)+"円")}
+ ${stat("総回収相当額",fmt(t.o)+"円")}
+ ${stat("勝率",t.win)}
+ ${stat("回収率",t.recovery)}
+ ${stat("総ゲーム数",fmt(t.g)+"G")}
+ ${stat("総差枚数",fmt(t.d)+"枚")}
+ ${stat("推定機械割",t.rate)}
+ ${stat("実戦回数",records.length+"回")}
+ </div></div>
+ <div class="panel">${t.w}勝 ${t.l}敗 ${records.length-t.w-t.l}分</div>
+ <button class="primary" id="add">＋ 収支を記録</button>`;
+ document.getElementById("add").onclick=()=>{editing=-1;go("add")};
+ }
+ else if(tab==="add"){
+ const last=records[records.length-1];
+ const now=new Date();
+ const date=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-"+String(now.getDate()).padStart(2,"0");
+ const r=records[editing]||{
+ date,machine:machines[0],
+ lend:last?.lend||46,
+ exchange:last?.exchange||52,
+ cash:0,stock:0,medals:0,games:0};
+ screen.innerHTML=`
+ <form id="form" class="panel">
+ <h2>${editing>=0?"記録を編集":"新規実戦記録"}</h2>
+ <label>日付</label>
+ <input name="date" type="date" value="${esc(r.date)}" required>
+ <br><br>
+ <label>機種名（選択・直接入力）</label>
+ <input name="machine" list="machines" value="${esc(r.machine)}" required>
+ <datalist id="machines">
+ ${machines.map(m=>`<option value="${esc(m)}">`).join("")}
+ </datalist><br><br>
+ <div class="grid">
+ ${field("lend","千円あたり貸出枚数",r.lend,1)}
+ ${field("exchange","千円あたり交換枚数",r.exchange,0.01,0.01)}
+ ${field("cash","現金投資（円）",r.cash)}
+ ${field("stock","貯メダル投資（枚）",r.stock)}
+ ${field("medals","回収メダル（枚）",r.medals)}
+ ${field("games","総ゲーム数",r.games)}
+ </div>
+ <br><div id="preview" class="panel" style="background:#101722"></div>
+ <button class="primary" type="submit">記録を保存</button>
+ </form>`;
+ const f=document.getElementById("form");
+ function read(){
+ const data=Object.fromEntries(new FormData(f));
+ for(const k of ["lend","exchange","cash","stock","medals","games"])data[k]=Number(data[k]);
+ data.machine=data.machine.trim();
+ return data;
+ }
+ function preview(){
+ const a=read();
+ if(a.exchange<=0||a.lend<=0)return;
+ const x=calc(a);
+ document.getElementById("preview").innerHTML=`
+ <small>今回の収支（交換評価額）</small>
+ <div class="amount ${cls(x.profit)}">${yen(x.profit)}</div>
+ <div class="grid">
+ ${stat("投資枚数",fmt(x.input)+"枚")}
+ ${stat("差枚数",fmt(x.diff)+"枚",cls(x.diff))}
+ ${stat("回収相当額",fmt(x.recovery)+"円")}
+ ${stat("推定機械割",x.bet?((x.bet+x.diff)/x.bet*100).toFixed(2)+"%":"—")}
+ </div>`;
+ }
+ f.oninput=preview;
+ preview();
+ f.onsubmit=e=>{
+ e.preventDefault();
+ const a=read();
+ if(!a.machine)return alert("機種名を入力してください");
+ if(a.games>0&&calc(a).diff< -a.games*3)
+ return alert("差枚数とゲーム数を確認してください");
+ const next=records.slice();
+ if(editing>=0)next[editing]=a;
+ else next.push(a);
+ if(save(next)){editing=-1;go("home")}
+ };
+ }
+ else if(tab==="history"){
+ screen.innerHTML=`<div class="panel"><h2>実戦履歴</h2>
+ ${records.length?records.map((r,i)=>({...r,i})).sort((a,b)=>b.date.localeCompare(a.date)||b.i-a.i).map(r=>{
+ const x=calc(r);
+ return `<div class="entry">
+ <small>${esc(r.date)}</small>
+ <h2>${esc(r.machine)}</h2>
+ <div class="value ${cls(x.profit)}">${yen(x.profit)}</div>
+ <div class="sub">現金投資 ${fmt(r.cash)}円<br>
+ 貯メダル投資 ${fmt(r.stock)}枚<br>
+ 回収 ${fmt(r.medals)}枚 ／ ${fmt(r.games)}G<br>
+ 差枚 ${fmt(x.diff)}枚<br>
+ ${r.lend}枚貸し ／ ${r.exchange}枚交換（千円あたり）</div>
+ <button class="action" data-edit="${r.i}">編集</button>
+ <button class="action" data-delete="${r.i}">削除</button>
+ </div>`;
+ }).join(""):"まだ記録がありません"}</div>`;
+ screen.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{editing=Number(b.dataset.edit);go("add")});
+ screen.querySelectorAll("[data-delete]").forEach(b=>b.onclick=()=>{
+ if(confirm("この記録を削除しますか？")){
+ const next=records.slice();
+ next.splice(Number(b.dataset.delete),1);
+ if(save(next))render();
+ }});
+ }
+ else if(tab==="stats"){
+ const names=[...new Set(records.map(r=>r.machine))];
+ screen.innerHTML=`<h2>機種別成績</h2>
+ ${names.length?names.map(n=>{
+ const a=records.filter(r=>r.machine===n),t=total(a);
+ return `<div class="panel">
+ <h2>${esc(n)}</h2>
+ <div class="amount ${cls(t.p)}">${yen(t.p)}</div>
+ <div class="grid">
+ ${stat("実戦回数",a.length+"回")}
+ ${stat("勝率",t.win)}
+ ${stat("総ゲーム数",fmt(t.g)+"G")}
+ ${stat("総差枚数",fmt(t.d)+"枚")}
+ ${stat("推定機械割",t.rate)}
+ ${stat("回収率",t.recovery)}
+ </div></div>`;
+ }).join(""):"まだ記録がありません"}`;
+ }
+}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{editing=-1;go(b.dataset.tab)});
+go("home");
+</script>
+</body>
+</html>
+
