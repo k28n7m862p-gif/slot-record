@@ -68,3 +68,33 @@ test('ユニメモ形式の見出しと数字を検出。読めない欄は空�
   assert.deepEqual(result.values,{bellA:0,bellB:0,melon:0,cherryA:0,cherryB:0})
   assert.equal(result.values.rb,undefined)
 })
+
+test('総合判別は均等な事前割合と各グループの尤度から100%を計算する',()=>{
+  const r=analyze({games:3000,bb:11,rb:9,special:1,bellA:180,bellB:60,bbBellC:6})
+  const weights=[0,1,2,3].map(i=>r.sections.reduce((p,s)=>p*(s.score?s.score[i]/100:1),1))
+  const sum=weights.reduce((a,b)=>a+b,0)
+  weights.forEach((w,i)=>assert.ok(Math.abs(r.probabilities[i]-100*w/sum)<1e-9))
+  assert.equal(r.percentages.reduce((a,b)=>a+Math.round(b*10),0),1000)
+  assert.ok(r.percentages.every(p=>p>=0&&p<=100))
+})
+test('BB中の設定差がない組は同じ推定割合、未入力の役は中立',()=>{
+  const a=analyze({games:1000,override:100,reach:1})
+  assert.equal(a.sections[0].score,null)
+  assert.equal(a.sections[1].score,null)
+  assert.equal(a.probabilities[0],a.probabilities[1])
+  assert.equal(a.probabilities[2],a.probabilities[3])
+  assert.deepEqual(a.probabilities,analyze({games:1000,override:100,reach:1,cherryA:5}).probabilities)
+})
+test('大きな試行数でも数値が消失せず丸め後の合計は100%',()=>{
+  for (const v of [
+    {games:999999,rb:0,bellA:0},
+    {games:999999,rb:999999},
+    {games:1,rb:0},
+    {games:10000,bb:40,rb:30,special:0,bbBellB:101,bbBellC:21,reach:2}
+  ]) {
+    const r=analyze(v)
+    assert.ok(r.probabilities.every(Number.isFinite))
+    assert.ok(Math.abs(r.probabilities.reduce((a,b)=>a+b,0)-100)<1e-9)
+    assert.equal(r.percentages.reduce((a,b)=>a+Math.round(b*10),0),1000)
+  }
+})

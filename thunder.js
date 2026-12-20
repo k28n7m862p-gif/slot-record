@@ -28,11 +28,11 @@ const Thunder = (() => {
   const autoGames = v => v.bb == null || v.special == null ? null : (v.bb + v.special)*15
 
   // 同じ抽選内の各役と「その他」をまとめて多項分布で比較する。
-  // 未入力の役は「その他」に含む。通常小役とボーナスは重複があるため別々に表示。
-  function relative(keys, n, v) {
+  // 未入力の役は「その他」に含む。通常小役とボーナスは相関があるため、総合判別は近似。
+  function relativeLogs(keys, n, v) {
     const measured = keys.filter(k => v[k] != null && k !== 'cherryA')
     if (!n || !measured.length) return null
-    const logs = settings.map((_,i) => {
+    return settings.map((_,i) => {
       let other = n, pOther = 1, score = 0
       for (const k of measured) {
         const p = 1/denominators[k][i]
@@ -42,8 +42,31 @@ const Thunder = (() => {
       }
       return score + other * Math.log(pOther)
     })
+  }
+  function relative(logs) {
+    if (!logs) return null
     const best = Math.max(...logs)
     return logs.map(x => Math.exp(x-best)*100)
+  }
+
+  // 全設定の事前割合を均等とした近似。通常小役とボーナスを独立とみなし、
+  // 各グループの対数尤度を加算する。BB中は専用の対象G数を使う。
+  function combinedProbabilities(logGroups) {
+    const logs = settings.map((_,i)=>logGroups.reduce((sum,g)=>sum+(g ? g[i] : 0),0))
+    const best = Math.max(...logs)
+    const weights = logs.map(x=>Math.exp(x-best))
+    const sum = weights.reduce((a,b)=>a+b,0)
+    return weights.map(x=>x/sum*100)
+  }
+
+  // 最大剰余法で小数第1位まで表示し、合計を必ず100.0%にそろえる。
+  function roundedPercentages(probabilities) {
+    const tenths = probabilities.map(x=>x*10)
+    const floor = tenths.map(Math.floor)
+    const order = tenths.map((x,i)=>({i,rem:x-floor[i]})).sort((a,b)=>b.rem-a.rem||a.i-b.i)
+    const remain = 1000-floor.reduce((a,b)=>a+b,0)
+    for(let i=0;i<remain;i++) floor[order[i].i]++
+    return floor.map(x=>x/10)
   }
   function analyze(v) {
     for (const [k,n] of Object.entries(v)) {
@@ -67,8 +90,10 @@ const Thunder = (() => {
       return {error:'BB中の比較には、総BBと特殊赤7BBの両方（0回も入力）、またはBB中の対象G数が必要です。'}
     if (!sections.some(g=>g.trials && g.used.some(k=>k!=='cherryA')))
       return {error:'総BB回数やRB回数など、設定差のある項目を1つ以上入力してください。'}
-    for (const g of sections) g.score = relative(g.keys,g.trials,v)
-    return {total,bbGames,sections}
+    const logGroups = sections.map(g=>relativeLogs(g.keys,g.trials,v))
+    sections.forEach((g,i)=>g.score=relative(logGroups[i]))
+    const probabilities = combinedProbabilities(logGroups)
+    return {total,bbGames,sections,probabilities,percentages:roundedPercentages(probabilities)}
   }
 
   // どの画像も端末内でデコード。数字の照合用に小さな切り抜きだけを残す。
@@ -155,7 +180,7 @@ const Thunder = (() => {
       <details class="tv-notes">
         <summary>計算方法と参照先</summary>
         <p>設定1・2・5・6の公表値を使い、各グループで入力した役とそれ以外の回数を多項分布で比較します。最も尤度の高い設定を100として、ほかの設定の尤度を相対表示します。</p>
-        <p>通常小役とボーナスは同時成立するため、3グループの点数は合算しません。ボーナス合算と設定差のないチェリーAは表示のみです。実測の分母は小数第1位まで表示します。</p>
+        <p>総合判別は設定1・2・5・6を等しく仮定し、3グループの尤度を掛け合わせた値を合計100%にします。通常小役とボーナスは同時成立するため、独立とみなした近似です。設定配分や役の相関は反映していません。ボーナス合算と設定差のないチェリーAは表示のみです。実測の分母は小数第1位まで表示します。</p>
         <p><a href="https://1geki.jp/slot/l_thunder_v/0/" target="_blank" rel="noopener noreferrer">一撃 ｜ 設定別のボーナス・小役確率</a><br>
         <a href="https://nana-press.com/kaiseki/machine/1106/34188/" target="_blank" rel="noopener noreferrer">ななプレス ｜ ボーナス・通常小役確率</a><br>
         <a href="https://seven.noor.jp/judge?s=thunderv_sm" target="_blank" rel="noopener noreferrer">セブンノア ｜ BB中の対象G数</a></p>
@@ -261,7 +286,7 @@ const Thunder = (() => {
     return root
   }
 
-  function renderResult(result,v,{sections,total,bbGames}) {
+  function renderResult(result,v,{sections,total,bbGames,probabilities,percentages}) {
     function scoreCell(group,i) {
       if (!group.score) return '<td>—</td>'
       const n = group.score[i]
@@ -270,17 +295,36 @@ const Thunder = (() => {
     }
     const meta = [fmt(v.games)+'G', total==null ? null : '合算 '+rate(v.games,total),
       bbGames && sections[2].used.length ? 'BB中 '+fmt(bbGames)+'G' : null].filter(Boolean)
+    const best = Math.max(...probabilities)
     result.innerHTML = `
-      <section>
-        <div class="row"><h2>設定別の近さ</h2><button type="button" class="tv-edit">修正する</button></div>
+      <section class="tv-result-heading">
+        <div class="row"><h2>設定推測結果</h2><button type="button" class="tv-edit">修正する</button></div>
         <p class="tv-meta">${meta.join(' ・ ')}</p>
-        <table class="tv-scores" aria-label="項目別の相対尤度">
+        <div class="tv-mode" role="group" aria-label="表示切替">
+          <button type="button" aria-pressed="true" aria-controls="tv-overall">総合判別</button>
+          <button type="button" aria-pressed="false" aria-controls="tv-items">項目別分析</button>
+        </div>
+        <div id="tv-overall">
+          <div class="tv-prob-list" aria-label="各設定の推定割合">
+            ${settings.map((s,i)=>`<div class="tv-prob-row${probabilities[i]===best?' tv-best':''}">
+              <span>設定${s}</span>
+              <span class="tv-prob-track" aria-hidden="true"><i style="width:${probabilities[i].toFixed(4)}%"></i></span>
+              <strong>${percentages[i].toFixed(1)}<small>%</small></strong>
+            </div>`).join('')}
+          </div>
+          <div class="tv-prob-total"><span>合計</span><strong>100.0%</strong></div>
+          <p>全設定を均等と仮定した推定割合です。小役とボーナスの同時成立は考慮していない近似値のため、実際の設定を保証しません。丸めで0%・100%になる場合もあります。</p>
+        </div>
+        <div id="tv-items" hidden>
+          <h3>設定別の近さ</h3>
+          <table class="tv-scores" aria-label="項目別の相対尤度">
           <thead><tr><th>設定</th>${sections.map(s=>'<th>'+s.label+'</th>').join('')}</tr></thead>
           <tbody>${settings.map((s,i)=>'<tr><th scope="row">'+s+'</th>'+sections.map(g=>scoreCell(g,i)).join('')+'</tr>').join('')}</tbody>
         </table>
-        <p>列ごとに実測と最も合う設定が <em>100</em>。近い値が並ぶほど区別がつきにくく、短い実戦ほど結果はぶれます。数値は設定の確率や勝率を表しません。</p>
+          <p>列ごとに実測と最も合う設定が <em>100</em>。近い値が並ぶほど区別がつきにくく、短い実戦ほど結果はぶれます。数値は設定の確率や勝率を表しません。</p>
+        </div>
       </section>
-      <section>
+      <section id="tv-detail-section" hidden>
         <h2>実測と公表値</h2>
         <div class="tv-ref" role="group" aria-label="比較する設定">
           ${settings.map(s=>'<button type="button">設定'+s+'</button>').join('')}
@@ -290,6 +334,15 @@ const Thunder = (() => {
         <button type="button" class="tv-edit">入力に戻る</button>
       </section>`
     result.querySelectorAll('.tv-edit').forEach(btn=>btn.onclick=()=>panel.querySelector('form').scrollIntoView({block:'start'}))
+    const modes = result.querySelectorAll('.tv-mode button')
+    function switchMode(detail) {
+      modes.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===Number(detail))))
+      result.querySelector('#tv-overall').hidden=detail
+      result.querySelector('#tv-items').hidden=!detail
+      result.querySelector('#tv-detail-section').hidden=!detail
+    }
+    modes.forEach((b,i)=>b.onclick=()=>switchMode(i===1))
+    switchMode(false)
     const buttons = result.querySelectorAll('.tv-ref button')
     function show(i) {
       buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)))
