@@ -26,7 +26,7 @@ const ThunderOCR = (() => {
     return bands
   }
 
-  function read({width: w, height: h, data}) {
+  function read({width: w, height: h, data}, machine = "thunder") {
     if (w < 270 || h < w * 1.8 || data.length !== w * h * 4) return null
     const orange = (x, y) => {
       const i = 4 * (y * w + x)
@@ -36,25 +36,34 @@ const ThunderOCR = (() => {
     const bars = spans(0, h, y => {
       let n = 0
       for (let k = 1; k < 41; k++) if (orange(Math.floor(k*w/41), y)) n++
-      return n >= 26
+      if(machine==="thunder") return n>=26
+      let l=0
+      for(let k=2;k<=11;k++) if(orange(Math.floor(k*w/41),y)) l++
+      return n>=17 || l>=7
     }, Math.round(w / 200)).filter(([a,b]) => b-a > w * .038 && b-a < w * .135)
 
-    // 小役10行、ボーナス関連13行、BB中小役5行。異なる並びでの誤転記を防ぐ。
+    // 各機種の見出し間の行数。異種画像は入力せず、手入力に戻す。
+    const patterns = {
+      thunder:[10,13,5],
+      versus:[11,18,4,6,4],
+      hanabi:[11,20,4,4,2],
+      alex:[4,18,11,6]
+    }
+    const lengths = patterns[machine]
+    if (!lengths) return null
     let layout
-    for (let i=0; i+3<bars.length; i++) {
-      const b = bars.slice(i, i+4)
-      const steps = [10,13,5].map((n,j) => (b[j+1][0] - b[j][1]) / n)
-      const step = (b[3][0] - b[0][1] - b[1][1]+b[1][0] - b[2][1]+b[2][0]) / 28
-      if (steps.every(t => Math.abs(t-step) < .045*step) &&
-          b.every(([y,z]) => Math.abs((z-y)/step - 1.16) < .16) &&
-          step > 18 && step < w * .12) {
-        layout = {b,step}
-        break
-      }
+    for (let i=0; i+lengths.length<bars.length; i++) {
+      const b = bars.slice(i,i+lengths.length+1)
+      const steps = lengths.map((n,j)=>(b[j+1][0]-b[j][1])/n)
+      const step = steps.reduce((a,b)=>a+b,0)/steps.length
+      if (steps.every(t=>Math.abs(t-step)<.055*step) &&
+          b.every(([y,z],j)=>(machine!=="thunder"&&j===0)||Math.abs((z-y)/step-1.16)<.17) &&
+          step>18 && step<w*.12) {layout={b,step};break}
     }
     if (!layout) return null
     const {b,step} = layout, u = step/27.8
-    const bandY = Math.floor((b[0][0]+b[0][1])/2)
+    const bi = machine==="thunder"?0:1
+    const bandY = Math.floor((b[bi][0]+b[bi][1])/2)
     let end = w
     while (end && !orange(end-1,bandY)) end--
     if (end < .75*w) return null
@@ -121,11 +130,31 @@ const ThunderOCR = (() => {
       const n = number(y,key==='games')
       if (n != null) values[key]=n
     }
-    take('games',-1,0)
-    ;['bellA','bellB','melon','cherryA','cherryB'].forEach((k,i)=>take(k,0,i*2))
-    ;['total','bb','vbb','red','rb'].forEach((k,i)=>take(k,1,i*2))
-    take('special',1,11)
-    ;['bbBellB','bbBellC','reach'].forEach((k,i)=>take(k,2,i*2))
+    if (machine==='thunder') {
+      take('games',-1,0)
+      ;['bellA','bellB','melon','cherryA','cherryB'].forEach((k,i)=>take(k,0,i*2))
+      ;['total','bb','vbb','red','rb'].forEach((k,i)=>take(k,1,i*2))
+      take('special',1,11)
+      ;['bbBellB','bbBellC','reach'].forEach((k,i)=>take(k,2,i*2))
+    } else {
+      take('games',0,0)
+      if (machine==='alex') {
+        ;['feather','featherA','featherB','bird','grape','cherry','cherryA1','cherryA2','cherryB'].forEach((k,i)=>take(k,1,i*2))
+        ;['total','bb','red','vbb','rb'].forEach((k,i)=>take(k,2,i*2))
+        ;['bbBirdA','bbBirdB','bbBirdC'].forEach((k,i)=>take(k,3,i*2))
+        take('birdBB',4,0)
+      } else {
+        take('total',0,1);take('bb',0,3);take('vbb',0,5);take('red',0,7);take('rb',0,9)
+        const small=machine==='versus'
+          ? ['bell','bellA','bellB','melon','melonA','melonB','cherry','cherryA','cherryB']
+          : ['bell','bellA','bellB','melon','melonA','melonB','cherry','cherryA1','cherryA2','cherryB']
+        small.forEach((k,i)=>take(k,1,i*2))
+        take('rtA',2,0);take('rtB',2,2)
+        if(machine==='versus') {take('bbBell',3,0);take('bbCherry',3,2);take('bbMiss',3,4)}
+        else {take('bbBell',3,0);take('bbSlant',3,2)}
+        take('rbOne',4,0)
+      }
+    }
     // 合計が合わなければ、どの値も推測で補わない。
     const {total,bb,vbb,red,rb} = values
     const warnings = []
@@ -133,6 +162,11 @@ const ThunderOCR = (() => {
       warnings.push('総ボーナスとBB・RBの合計が一致しません。')
     if (bb != null && vbb != null && red != null && bb !== vbb+red)
       warnings.push('総BBとVBB・赤7BBの合計が一致しません。')
+    const checks=[['bell','bellA','bellB'],['melon','melonA','melonB'],['feather','featherA','featherB'],['cherry','cherryA','cherryB'],['cherry','cherryA1','cherryA2','cherryB']]
+    for(const [all,...parts] of checks) if(values[all]!=null && parts.every(k=>values[k]!=null) && values[all]!==parts.reduce((n,k)=>n+values[k],0)) {
+      warnings.push('小役の内訳と合算が一致しません。原画像と照合してください。')
+      for(const k of [all,...parts]) delete values[k]
+    }
     for (const key of ['total','vbb','red']) { delete values[key]; delete crops[key] }
     if (Object.keys(values).length < 3) return null
     return {values,crops,warnings}

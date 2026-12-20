@@ -1,0 +1,169 @@
+// 機種追加用。収支履歴や既存サンダーの計算は変更しない。
+const SlotJudge = (() => {
+  const settings=[1,2,5,6]
+  const f=(key,label,p)=>({key,label,p})
+  const g=(name,fields,trials='games',label='対象G数')=>({name,fields,trials,label})
+  const bonus=(bb,rb)=>g('ボーナス',[f('bb','総BB',bb),f('rb','RB',rb)])
+  const models={
+    hanabi:{name:'新ハナビ',sources:['https://1geki.jp/slot/s_shinhanabi/0/','https://1geki.jp/slot/s_shinhanabi/4/'],groups:[
+      bonus([277.7,268.6,256,248.2],[356.2,331,306.2,280.1]),
+      g('通常小役',[f('bellA','風鈴A',[15.3,14.9,14.5,14.1]),f('bellB','風鈴B',[15.3,15.6,15.3,15.1]),f('melonA','氷A',[52.9,53.5,49.6,50.8]),f('melonB','氷B',[1638.4,1638.4,1638.4,1638.4]),f('cherryA1','チェリーA1',[99.4,99.4,99.3,99.3]),f('cherryA2','チェリーA2',[21,19.3,20.6,19.9]),f('cherryB','チェリーB',[282.5,281.3,276.5,274.2])]),
+      g('花火チャレンジ',[f('rtA','ハズレ',[6,5.8,5.3,5.1])],'rtAG','花火チャレンジG数'),
+      g('花火GAME',[f('rtB','ハズレ',[13.4,12.4,10.1,9.5])],'rtBG','花火GAME G数'),
+      g('BB中',[f('bbSlant','風鈴斜め揃い',[11,9,11,9]),f('bbBreak','バラケ目',[16384,16384,16384,655.4])],'bbG','BB中の対象G数'),
+      g('RB中',[f('rbOne','1枚役',[8,8,7,7]),f('rbMiss','ハズレ',[Infinity,Infinity,376.6,376.6])],'rbG','RB中の対象G数')
+    ]},
+    versus:{name:'バーサスリヴァイズ',sources:['https://1geki.jp/slot/s_versus_rexse/0/','https://p-town.dmm.com/machines/4033'],groups:[
+      bonus([292.6,284.9,275.4,264.3],[374.5,341.3,319.7,292.6]),
+      g('通常小役',[f('bellA','ベルA',[10.9,10.7,10.5,10.2]),f('bellB','ベルB',[20.9,21.2,20.3,20.6]),f('melonA','スイカA',[74.5,70.6,72.5,68.8]),f('melonB','スイカB',[218.5,218.5,218.5,218.5]),f('cherryA','チェリーA',[119.2,119.2,119.2,118.9]),f('cherryB','チェリーB',[56.2,57.7,53.1,54.4])]),
+      g('VS CHANCE',[f('rtA','ハズレ',[5,4.9,4.6,4.5])],'rtAG','VS CHANCE G数'),
+      g('VS GAME',[f('rtB','ハズレ',[10.1,9.4,8.7,8.1])],'rtBG','VS GAME G数'),
+      g('BB中',[f('bbCherry','チェリー＋ベル揃い',[11.1,8.9,11.1,8.9]),f('bbMiss','チェリー＋ベルハズレ',[256,128,256,128]),f('bbMiddle','中段チェリー',[16384,16384,16384,897.8])],'bbG','BB中の対象G数'),
+      g('RB中',[f('rbOne','1枚役',[8,8,7,7]),f('rbMiss','3連Xハズレ',[Infinity,Infinity,376.6,376.6])],'rbG','RB中の対象G数')
+    ]},
+    alex:{name:'アレックス ブライト',sources:['https://1geki.jp/slot/lb_arexbright/0/','https://1geki.jp/slot/lb_arexbright/4/','https://seven.noor.jp/judge?s=arex_bright'],groups:[
+      bonus([309.1,303.4,295.2,287.4],[428.3,409.6,366.1,312.1]),
+      g('通常小役',[f('feather','羽合算',[13.4,13,12.6,12.2]),f('bird','羽鳥（3枚役）',[40.5,38.1,39.2,38.3]),f('cherryA1','チェリーA1',[99.8,99.8,99.8,99.8]),f('cherryA2','チェリーA2',[39.5,39.7,36.3,36]),f('cherryB','チェリーB',[82.6,82.1,78.8,76.7])]),
+      g('BB中 前半・鳥BB',[f('bbBirdA','羽鳥A',[4,4,4,4]),f('bbBirdB','羽鳥B',[16.7,20,14.3,16.7]),f('bbBirdC','羽鳥C',[10922.7,372.4,744.7,372.4])],'bbG','BB前半・鳥BB 対象G数')
+    ],extra:[{key:'birdBB',label:'鳥BB回数（その他欄）'}]},
+    taco:{name:'スマスロ タコスロ',sources:['https://1geki.jp/slot/l_taco/0/'],manual:true,groups:[
+      bonus([324.4,318.1,309.1,297.9],[352.3,336.1,312.1,300.6]),
+      g('通常小役',[f('plum','プラム',[9.8,9.7,9.4,9]),f('melon','スイカ合算',[60,56.2,53,50]),f('cherry','チェリー合算',[22.9,21.9,21,20.1])])
+    ]}
+  }
+  function rounds(probs){
+    const a=probs.map(x=>Math.floor(x*1000))
+    const order=probs.map((p,i)=>({i,r:p*1000-a[i]})).sort((a,b)=>b.r-a.r||a.i-b.i)
+    const rem=1000-a.reduce((x,y)=>x+y,0)
+    for(let i=0;i<rem;i++)a[order[i].i]++
+    return a.map(x=>x/10)
+  }
+  function probs(logs){
+    const best=Math.max(...logs)
+    if(!Number.isFinite(best))return null
+    const w=logs.map(x=>Math.exp(x-best)),sum=w.reduce((a,b)=>a+b,0)
+    return w.map(x=>x/sum)
+  }
+  function countTerm(count,p){return count===0?0:p>0?count*Math.log(p):-Infinity}
+  function analyze(id,v){
+    const model=models[id]
+    if(!model)return {error:'機種を選択してください。'}
+    for(const n of Object.values(v))if(n!=null&&(!Number.isSafeInteger(n)||n<0||n>999999))return {error:'0〜999,999の整数を入力してください。'}
+    if(!v.games)return {error:'総プレイ数を入力してください。'}
+    const sections=[],skipped=[]
+    let used=0
+    for(const group of model.groups){
+      const n=v[group.trials], fields=group.fields.filter(f=>v[f.key]!=null)
+      if(!fields.length)continue
+      if(n==null){skipped.push(group.name+'（対象G数なし）');continue}
+      const total=fields.reduce((s,f)=>s+v[f.key],0)
+      if(total>n)return {error:group.name+'の回数合計が対象G数を超えています。'}
+      if(!n)continue
+      const logs=settings.map((_,i)=>{
+        let p=1,log=0
+        for(const f of fields){const q=1/f.p[i];p-=q;log+=countTerm(v[f.key],q)}
+        return log+countTerm(n-total,p)
+      })
+      if(!probs(logs))return {error:group.name+'の入力と解析値が一致しません。'}
+      const informative=fields.some(f=>new Set(f.p).size>1)
+      if(informative)used++
+      const max=Math.max(...logs)
+      sections.push({...group,n,fields,logs,scores:logs.map(x=>Math.exp(x-max)*100)})
+    }
+    if(!used)return {error:'設定差のある項目を1つ以上入力してください。'}
+    const overall=probs(settings.map((_,i)=>sections.reduce((a,s)=>a+s.logs[i],0)))
+    if(!overall)return {error:'入力された内容の組み合わせを確認してください。'}
+    return {percentages:rounds(overall),sections,skipped}
+  }
+  const panels={}
+  let selected='thunder',wrapper
+  function mount(view){
+    if(!wrapper){
+      wrapper=document.createElement('div')
+      wrapper.innerHTML='<section style="margin-bottom:8px;padding-bottom:6px"><label for="judge-machine">設定推測する機種</label><select id="judge-machine"></select></section><div id="judge-body"></div>'
+      const sel=wrapper.querySelector('select')
+      sel.innerHTML=[['thunder','スマスロ サンダーV'],...Object.entries(models).map(([k,v])=>[k,v.name])].map(([k,n])=>'<option value="'+k+'">'+n+'</option>').join('')
+      sel.onchange=()=>{selected=sel.value;show()}
+    }
+    view.replaceChildren(wrapper);show()
+    function show(){
+      const body=wrapper.querySelector('#judge-body')
+      if(selected==='thunder')return Thunder.mount(body)
+      if(!panels[selected])panels[selected]=createPanel(selected)
+      body.replaceChildren(panels[selected])
+    }
+  }
+  async function scan(file,id){
+    const url=URL.createObjectURL(file),img=new Image(),canvas=document.createElement('canvas')
+    try{
+      await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=url})
+      const scale=Math.min(1,1000/img.naturalWidth,7200/img.naturalHeight)
+      const w=canvas.width=Math.round(img.naturalWidth*scale),h=canvas.height=Math.round(img.naturalHeight*scale)
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0,w,h)
+      const r=ThunderOCR.read(ctx.getImageData(0,0,w,h),id)
+      if(!r)return null
+      const previews={}
+      for(const [k,[x,y,cw,ch]] of Object.entries(r.crops)){
+        const cv=document.createElement('canvas');cv.width=cw;cv.height=ch
+        cv.getContext('2d').drawImage(canvas,x,y,cw,ch,0,0,cw,ch)
+        cv.setAttribute('aria-label','読み取り元の数字');previews[k]=cv
+      }
+      return {...r,previews}
+    }finally{URL.revokeObjectURL(url);img.src='';canvas.width=canvas.height=0}
+  }
+  function createPanel(id){
+    const model=models[id],root=document.createElement('div');root.id='thunder'
+    const $=q=>root.querySelector(q)
+    const field=(key,label,isG=false)=>'<label class="tv-field" data-key="'+key+'"><span>'+label+'</span><span class="tv-crop"></span><span class="tv-input"><input type="text" name="'+key+'" inputmode="numeric" autocomplete="off" placeholder="—" aria-label="'+label+'"><small>'+(isG?'G':'回')+'</small></span></label>'
+    root.innerHTML='<section class="tv-start"><h2>'+model.name+'</h2><p>'+ (model.manual?'手入力で記録を比較できます。画像読み取りは未対応です。':'ユニメモの全体画像を読み取り、入力欄に反映します。画像は端末内で処理します。')+'</p>'+ (model.manual?'':'<input type="file" accept="image/*" id="judge-file" hidden><button type="button" id="judge-pick" class="save">ユニメモ画像を読み取る</button><p id="judge-note" role="status"></p>')+'</section><form novalidate><h2>実測データ</h2><p>未計測は空欄、計測して0回なら0。対象G数が不明な項目は総合判別から除外します。</p>'+field('games','総プレイ数',true)+model.groups.map((gr,i)=>'<h3>'+gr.name+'</h3>'+(gr.trials==='games'?'':field(gr.trials,gr.label,true))+'<div class="grid">'+gr.fields.map(f=>field(f.key,f.label)).join('')+'</div>'+ (id==='alex'&&gr.trials==='bbG'?'<div class="grid">'+model.extra.map(f=>field(f.key,f.label)).join('')+'</div><button type="button" id="judge-alex-g">BB対象G数を計算（完走時）</button><p>総BB＋その他欄の鳥BBを15Gずつで計算。途中終了時は実際のG数に修正してください。</p>':'')).join('')+'<button type="submit" class="save">設定別の割合を計算</button><button type="button" id="judge-clear">入力をクリア</button><p id="judge-error" class="tv-alert" role="alert"></p></form><div id="judge-result" hidden></div><section class="tv-notes"><h3>計算方法と参照値</h3><p>設定1・2・5・6を均等な事前割合として、公表確率と実測回数を比較します。通常小役・ボーナス・RT等には相関があるため近似値です。実際の設定や将来の結果を保証しません。収支記録とは別で保存されません。</p>'+model.sources.map((url,i)=>'<a href="'+url+'" target="_blank" rel="noopener noreferrer">解析・参考資料 '+(i+1)+'</a><br>').join('')+'</section>'
+    const form=$('form'),inputs=[...form.querySelectorAll('input')],result=$('#judge-result'),err=$('#judge-error')
+    const get=()=>Object.fromEntries(inputs.map(i=>[i.name,i.value.trim()===''?null:/^\d+$/.test(i.value.trim())?Number(i.value.trim()):NaN]))
+    function invalidate(){result.hidden=true;err.textContent=''}
+    form.addEventListener('input',invalidate)
+    function clear(){inputs.forEach(i=>i.value='');root.querySelectorAll('.tv-crop').forEach(c=>c.replaceChildren());invalidate();if($('#judge-note'))$('#judge-note').textContent=''}
+    $('#judge-clear').onclick=()=>{clear();if($('#judge-file'))$('#judge-file').value=''}
+    function alexG(){
+      const v=get()
+      if(v.bb!=null&&v.birdBB!=null&&Number.isSafeInteger(v.bb)&&Number.isSafeInteger(v.birdBB)&&v.bb>=0&&v.birdBB>=0){
+        form.elements.bbG.value=(v.bb+v.birdBB)*15;invalidate()
+      }
+    }
+    if(id==='alex')$('#judge-alex-g').onclick=alexG
+    if(!model.manual){
+      const chooser=$('#judge-pick'),file=$('#judge-file'),note=$('#judge-note')
+      chooser.onclick=()=>file.click()
+      file.onchange=async()=>{
+        const selectedFile=file.files[0];if(!selectedFile)return
+        chooser.disabled=true;note.textContent='読み取り中…';invalidate()
+        try{
+          const r=await scan(selectedFile,id)
+          if(!r){note.textContent='画像を読み取れませんでした。機種と画像の全体表示を確認するか、手入力してください。';return}
+          clear()
+          let read=0
+          for(const i of inputs){
+            const n=r.values[i.name];if(n!=null){i.value=n;read++}
+            if(r.previews[i.name])i.closest('label').querySelector('.tv-crop').append(r.previews[i.name])
+          }
+          note.textContent=read+'項目を読み取りました。元画像と照合し、誤りや不足を修正してください。'+(r.warnings.length?' '+r.warnings.join(' '):'')
+          if(id==='alex'&&form.elements.bbG.value==='')note.textContent+=' BB完走時は対象G数の計算ボタンを使えます。'
+        }catch(e){note.textContent='画像を開けませんでした。手入力でも利用できます。'}
+        finally{chooser.disabled=false;file.value=''}
+      }
+    }
+    form.onsubmit=e=>{
+      e.preventDefault();const v=get(),r=analyze(id,v);invalidate()
+      if(r.error){err.textContent=r.error;return}
+      const best=Math.max(...r.percentages)
+      result.innerHTML='<section><h2>設定推測</h2><div class="tv-mode"><button type="button" aria-pressed="true" data-mode="all">総合判別</button><button type="button" aria-pressed="false" data-mode="items">項目別分析</button></div><div data-panel="all"><div class="tv-prob-list">'+settings.map((s,i)=>'<div class="tv-prob-row '+(r.percentages[i]===best?'tv-best':'')+'"><span>設定'+s+'</span><span class="tv-prob-track"><i style="width:'+r.percentages[i]+'%"></i></span><strong>'+r.percentages[i].toFixed(1)+'<small>%</small></strong></div>').join('')+'</div><div class="tv-prob-total"><span>設定別の推定割合</span><b>合計 100.0%</b></div></div><div data-panel="items" hidden>'+r.sections.map(g=>'<h3>'+g.name+'（'+g.n.toLocaleString()+'G）</h3><table class="tv-scores"><thead><tr>'+settings.map(s=>'<th>設定'+s+'</th>').join('')+'</tr></thead><tbody><tr>'+g.scores.map(s=>'<td class="'+(s===100?'tv-best':'')+'">'+s.toFixed(1)+'<span class="tv-track"><i style="width:'+s+'%"></i></span></td>').join('')+'</tr></tbody></table><table class="tv-detail"><thead><tr><th>実測</th><th>回数</th><th>出現率</th></tr></thead><tbody>'+g.fields.map(f=>'<tr><th>'+f.label+'</th><td>'+v[f.key]+'</td><td>'+(v[f.key]?'1/'+(g.n/v[f.key]).toFixed(1):'0回')+'</td></tr>').join('')+'</tbody></table><details><summary>設定別の基準値</summary><table><thead><tr><th>項目</th>'+settings.map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+g.fields.map(f=>'<tr><th>'+f.label+'</th>'+f.p.map(d=>'<td>'+(Number.isFinite(d)?'1/'+d:'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></details>').join('')+'<p>各グループの最大尤度を100とした相対値です。</p></div><p>均等な事前割合による近似値。少ないゲーム数では大きく変動します。</p>'+(r.skipped.length?'<p class="tv-alert">判別に未使用：'+r.skipped.join('、')+'</p>':'')+'</section>'
+      result.hidden=false
+      result.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
+        result.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))
+        result.querySelectorAll('[data-panel]').forEach(x=>x.hidden=x.dataset.panel!==b.dataset.mode)
+      })
+      result.scrollIntoView({behavior:'smooth',block:'start'})
+    }
+    return root
+  }
+  return {mount,analyze,models}
+})()
+if(typeof module!=='undefined')module.exports=SlotJudge
