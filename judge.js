@@ -129,6 +129,23 @@ const SlotJudge = (() => {
       }
     }
     if(id==='alex')$('#judge-alex-g').onclick=alexG
+    if(id==='versus'){
+      const bb=form.elements.bbG
+      const btn=document.createElement('button');btn.type='button';btn.textContent='BB対象G数を計算（25G／回）'
+      bb.closest('label').after(btn)
+      btn.onclick=()=>{const v=get();if(Number.isSafeInteger(v.bb)&&v.bb>=0){bb.value=v.bb*25;invalidate()}}
+      for(const [key,count] of [['rtAG','rtA'],['rtBG','rtB'],['rbG','rbOne']]){
+        const target=form.elements[key],label=document.createElement('label')
+        label.textContent='表示確率 1／'
+        const rate=document.createElement('input');rate.type='text';rate.inputMode='decimal';rate.placeholder='例：6.1';label.append(rate)
+        const b=document.createElement('button');b.type='button';b.textContent='表示確率から対象G数を逆算'
+        target.closest('label').after(label,b)
+        b.onclick=()=>{const n=get()[count],d=Number(rate.value);if(Number.isSafeInteger(n)&&n>0&&Number.isFinite(d)&&d>=1){target.value=Math.round(n*d);invalidate()}else{err.textContent='成立回数と表示確率を確認してください。'}}
+        rate.addEventListener('input',invalidate)
+        $('#judge-clear').addEventListener('click',()=>rate.value='')
+      }
+    }
+
     if(!model.manual){
       const chooser=$('#judge-pick'),file=$('#judge-file'),note=$('#judge-note')
       chooser.onclick=()=>file.click()
@@ -155,6 +172,12 @@ const SlotJudge = (() => {
       if(r.error){err.textContent=r.error;return}
       const best=Math.max(...r.percentages)
       result.innerHTML='<section><h2>設定推測</h2><div class="tv-mode"><button type="button" aria-pressed="true" data-mode="all">総合判別</button><button type="button" aria-pressed="false" data-mode="items">項目別分析</button></div><div data-panel="all"><div class="tv-prob-list">'+settings.map((s,i)=>'<div class="tv-prob-row '+(r.percentages[i]===best?'tv-best':'')+'"><span>設定'+s+'</span><span class="tv-prob-track"><i style="width:'+r.percentages[i]+'%"></i></span><strong>'+r.percentages[i].toFixed(1)+'<small>%</small></strong></div>').join('')+'</div><div class="tv-prob-total"><span>設定別の推定割合</span><b>合計 100.0%</b></div></div><div data-panel="items" hidden>'+r.sections.map(g=>'<h3>'+g.name+'（'+g.n.toLocaleString()+'G）</h3><table class="tv-scores"><thead><tr>'+settings.map(s=>'<th>設定'+s+'</th>').join('')+'</tr></thead><tbody><tr>'+g.scores.map(s=>'<td class="'+(s===100?'tv-best':'')+'">'+s.toFixed(1)+'<span class="tv-track"><i style="width:'+s+'%"></i></span></td>').join('')+'</tr></tbody></table><table class="tv-detail"><thead><tr><th>実測</th><th>回数</th><th>出現率</th></tr></thead><tbody>'+g.fields.map(f=>'<tr><th>'+f.label+'</th><td>'+v[f.key]+'</td><td>'+(v[f.key]?'1/'+(g.n/v[f.key]).toFixed(1):'0回')+'</td></tr>').join('')+'</tbody></table><details><summary>設定別の基準値</summary><table><thead><tr><th>項目</th>'+settings.map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+g.fields.map(f=>'<tr><th>'+f.label+'</th>'+f.p.map(d=>'<td>'+(Number.isFinite(d)?'1/'+d:'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></details>').join('')+'<p>各グループの最大尤度を100とした相対値です。</p></div><p>均等な事前割合による近似値。少ないゲーム数では大きく変動します。</p>'+(r.skipped.length?'<p class="tv-alert">判別に未使用：'+r.skipped.join('、')+'</p>':'')+'</section>'
+      if(id==='versus'){
+        const panel=result.querySelector('[data-panel="all"]')
+        const p=r.percentages
+        const fmt=n=>n.toFixed(1)+'%'
+        panel.insertAdjacentHTML('beforeend','<h3>バーサス詳細判別</h3><table class="tv-detail"><tbody><tr><th>奇数設定（1・5）</th><td>'+fmt(p[0]+p[2])+'</td></tr><tr><th>偶数設定（2・6）</th><td>'+fmt(p[1]+p[3])+'</td></tr><tr><th>設定1・2</th><td>'+fmt(p[0]+p[1])+'</td></tr><tr><th>設定5・6</th><td>'+fmt(p[2]+p[3])+'</td></tr></tbody></table><h3>項目ごとの推定割合</h3><table class="tv-detail"><thead><tr><th>項目</th><th>偶数</th><th>5・6</th></tr></thead><tbody>'+r.sections.map(g=>{const q=probs(g.logs);return '<tr><th>'+g.name+'</th><td>'+fmt(100*(q[1]+q[3]))+'</td><td>'+fmt(100*(q[2]+q[3]))+'</td></tr>'}).join('')+'</tbody></table><p>各項目の割合は均等な事前割合による参考値です。</p>')
+      }
       result.hidden=false
       result.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
         result.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))
