@@ -46,6 +46,7 @@ const ThunderOCR = (() => {
     const patterns = {
       thunder:[10,13,5],
       versus:[11,18,4,6,4],
+      smartHanabi:[13,20,4,4,2],
       hanabi:[11,20,4,4,2],
       alex:[4,18,11,6]
     }
@@ -157,7 +158,7 @@ const ThunderOCR = (() => {
       const y = section<0 ? b[0][0]+(line-3.5)*step : b[section][1]+(line+.5)*step
       if (y < step*.5 || y > h-step*.5) return
       crops[key] = [left,Math.round(y-.4*step),right-left,Math.round(.8*step)]
-      const n = number(y,key==='games')
+      const n = number(y,key==='games'||key==='rtAG'||key==='rtBG')
       if (n != null) values[key]=n
       if(machine!=='thunder' && ['rtA','rtB','rbOne','bbBell','bbCherry','bbMiss','bbSlant','bbBirdA','bbBirdB'].includes(key)){
         const ry=y+step
@@ -175,7 +176,12 @@ const ThunderOCR = (() => {
       if(lengths[2]===5)take('reach',2,4)
     } else {
       take('games',0,0)
-      if (machine==='alex') {
+      if(machine==='smartHanabi'){
+        take('rtAG',0,1);take('rtBG',0,2)
+        ;['total','bb','vbb','red','rb'].forEach((k,i)=>take(k,0,3+i*2))
+        ;['bellA','bellB','bell','melonA','melonB','melon','cherryA1','cherryA2','cherryB','cherry'].forEach((k,i)=>take(k,1,i*2))
+        take('rtA',2,0);take('rtB',2,2)
+      } else if (machine==='alex') {
         ;['feather','featherA','featherB','bird','grape','cherry','cherryA1','cherryA2','cherryB'].forEach((k,i)=>take(k,1,i*2))
         ;['total','bb','red','vbb','rb'].forEach((k,i)=>take(k,2,i*2))
         ;['bbBirdA','bbBirdB','bbBirdC'].forEach((k,i)=>take(k,3,i*2))
@@ -212,4 +218,3 @@ const ThunderOCR = (() => {
   return {read}
 })()
 if (typeof module !== 'undefined') module.exports = ThunderOCR
-

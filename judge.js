@@ -51,12 +51,14 @@ const SlotJudge = (() => {
     ]
   }
   models.smartHanabi={
-    name:'スマスロ ハナビ',manual:true,
-    intro:'新ハナビとは別機種です。ボーナス中を除くゲーム数と回数を入力。風鈴はA・Bを別々に数えます。画像の自動読取は未対応です。',
-    sources:['https://p.hisshobon.jp/vpage/2749/4','https://hisshobon.com/machineinfo/88904/'],
+    name:'スマスロ ハナビ',
+    intro:'ユニメモの縦長の全体画像を端末内で読み取ります。RTは各区間の合計G数を使用。ハズレ確率はDMMぱちタウン独自調査値（参考資料3）です。計算から外す場合はハズレ回数を空欄にしてください。',
+    sources:['https://p.hisshobon.jp/vpage/2749/4','https://hisshobon.com/machineinfo/88904/','https://p-town.dmm.com/specials/4803'],
     groups:[
       bonus([297.9,292.6,284.9,273.1],[394.8,358.1,313.6,282.5]),
-      g('小役',[f('bellA','風鈴A',[12.9,12.5,12.1,11.5]),f('bellB','風鈴B',[38.4,38.7,36.2,34.5]),f('cherryB','チェリーB',[307.7,306.2,300.6,297.9])])
+      g('小役',[f('bellA','風鈴A',[12.9,12.5,12.1,11.5]),f('bellB','風鈴B',[38.4,38.7,36.2,34.5]),f('melonA','氷A',[46.3,47.3,46.2,47.4]),f('melonB','氷B',[1560.4,1560.4,1560.4,1560.4]),f('cherryA1','チェリーA1',[99.4,99.4,99.3,99.3]),f('cherryA2','チェリーA2',[21,19.4,20.5,19.6]),f('cherryB','チェリーB',[307.7,306.2,300.6,297.9])]),
+      g('花火チャレンジ（調査値）',[f('rtA','ハズレ',[4.7,4.5,4.3,4.2])],'rtAG','花火チャレンジ合計G数'),
+      g('花火GAME（調査値）',[f('rtB','ハズレ',[6.4,6,5.4,5.4])],'rtBG','花火GAME合計G数')
     ]
   }
   function rounds(probs){
@@ -89,6 +91,7 @@ const SlotJudge = (() => {
     if(!v.games)return {error:id==='lyco'?'通常時のG数を入力してください。':'総プレイ数を入力してください。'}
     const settings=model.settings||standard
     if(id==='disc'&&v.roleG!=null&&v.roleG<v.games)return {error:'小役対象G数はゲーム数以上にしてください。'}
+    if(id==='smartHanabi'&&(v.rtAG??0)+(v.rtBG??0)>v.games)return {error:'RTの合計G数が総プレイ数を超えています。'}
     const sections=[],skipped=[]
     let used=0
     for(const group of model.groups){
@@ -207,7 +210,7 @@ const SlotJudge = (() => {
     const form=$('form'),inputs=[...form.querySelectorAll('input')],result=$('#judge-result'),err=$('#judge-error')
     const get=()=>Object.fromEntries(inputs.map(i=>[i.name,i.value.trim()===''?null:/^\d+$/.test(i.value.trim())?Number(i.value.trim()):NaN]))
     const rates={},automatic=new Map(),manual=new Set()
-    const targets=model.groups.map(g=>g.trials).filter(k=>k!=='games')
+    const targets=id==='smartHanabi'?[]:model.groups.map(g=>g.trials).filter(k=>k!=='games')
     const hints={}
     function invalidate(){result.hidden=true;err.textContent=''}
     function refreshAuto(){

@@ -85,3 +85,8 @@ test('ディスク：ボーナスと小役の分母を分ける',()=>{
  assert.equal(analyze('disc',v).skipped.length,1)
  assert.ok(analyze('disc',{...v,roleG:999}).error)
 })
+test('スマスロ ハナビ：前後半のRTを各合計Gで扱い、総G超過を拒否',()=>{
+ const v={games:500,bb:2,rb:1,rtAG:31,rtBG:40,rtA:6,rtB:7}
+ assert.deepEqual(analyze('smartHanabi',v).sections.map(g=>g.n),[500,31,40])
+ assert.ok(analyze('smartHanabi',{...v,rtAG:470}).error)
+})
