@@ -1,6 +1,6 @@
 const {test}=require('node:test'), assert=require('node:assert/strict')
 const {models,analyze}=require('../judge.js')
-for(const id of Object.keys(models)){
+for(const id of Object.keys(models).filter(id=>id!=='lyco')){
   test(id+'：設定別割合が100%、データ不正を拒否',()=>{
     const r=analyze(id,{games:6000,bb:20,rb:20})
     assert.equal(r.percentages.reduce((n,p)=>n+Math.round(p*10),0),1000)
@@ -49,4 +49,39 @@ test('BBとRB完走、パンク、RTの総ゲーム数を推定する',()=>{
  assert.equal(automaticTrials('alex',{bb:12}).bbG,undefined)
  assert.equal(automaticTrials('versus',{rb:1,rbOne:6,rbPank:1}).rbG,undefined)
  assert.equal(automaticTrials('taco',{bb:12,rb:11}).bbG,undefined)
+})
+
+test('リコリコ：6設定、CZとATは重複加算しない',()=>{
+ const base={games:3200,at:12,bell:39}
+ const r=analyze('lyco',base)
+ assert.equal(r.percentages.length,6)
+ assert.equal(r.percentages.reduce((a,b)=>a+Math.round(b*10),0),1000)
+ const both=analyze('lyco',{...base,cz:20})
+ assert.deepEqual(both.percentages,r.percentages)
+ assert.equal(both.sections.length,3)
+ assert.equal(both.skipped.length,1)
+ assert.ok(analyze('lyco',{games:3200,cz:15}).percentages)
+ assert.ok(analyze('lyco',{games:2,at:3}).error)
+})
+test('スマスロ ハナビは新ハナビと独立',()=>{
+ const v={games:3000,bb:12,rb:10,bellA:250,bellB:82}
+ assert.notDeepEqual(analyze('smartHanabi',v).percentages,analyze('hanabi',v).percentages)
+})
+test('マイスロ：順序と重複で数値が変わらず、矛盾は除外',()=>{
+ const {merge}=require('../myslot.js')
+ const a={values:{games:3000,three:240,bb:10}},b={values:{three:240,water:70},rates:{three:14}}
+ assert.deepEqual(merge([a,b]),merge([b,a,b]))
+ assert.equal(merge([a,b]).values.three,240)
+ const c=merge([a,b,{values:{three:241}}])
+ assert.equal(c.values.three,undefined)
+ assert.ok(c.warnings.length)
+})
+test('ディスク：ボーナスと小役の分母を分ける',()=>{
+ const v={games:3000,bb:10,rb:7,three:240,water:70}
+ const roleG=automaticTrials('disc',v,{three:14,water:48}).roleG.value
+ assert.equal(roleG,3360)
+ assert.deepEqual(analyze('disc',{...v,roleG}).sections.map(g=>g.n),[3000,3360])
+ assert.equal(automaticTrials('disc',v,{three:14,water:52}).roleG,undefined)
+ assert.equal(analyze('disc',v).skipped.length,1)
+ assert.ok(analyze('disc',{...v,roleG:999}).error)
 })

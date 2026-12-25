@@ -1,6 +1,6 @@
 // 機種追加用。収支履歴や既存サンダーの計算は変更しない。
 const SlotJudge = (() => {
-  const settings=[1,2,5,6]
+  const standard=[1,2,5,6]
   const f=(key,label,p)=>({key,label,p})
   const g=(name,fields,trials='games',label='対象G数')=>({name,fields,trials,label})
   const bonus=(bb,rb)=>g('ボーナス',[f('bb','総BB',bb),f('rb','RB',rb)])
@@ -31,6 +31,34 @@ const SlotJudge = (() => {
       g('通常小役',[f('plum','プラム',[9.8,9.7,9.4,9]),f('melon','スイカ合算',[60,56.2,53,50]),f('cherry','チェリー合算',[22.9,21.9,21,20.1])])
     ]}
   }
+  models.disc={
+    name:'ディスクアップ ULTRAREMIX',
+    intro:'同じ実戦のクイックマイスロ画像をまとめて選択。重複は加算しません。ゲーム数はボーナス中を除き、DT・DJを含めます。小役はボーナス中を含む別のG数で集計します。画像は端末内で処理します。',
+    sources:['https://1geki.jp/slot/l_discup_ur/0/','https://jugg-lab.com/tool/aslot_discup_ur'],
+    groups:[
+      bonus([287.2,284.3,273.8,260.9],[495.3,477.2,398.6,334.1]),
+      g('小役（ボーナス中を含む）',[f('three','3枚役',[13.7,13.4,12.9,12.6]),f('water','スイカ合算',[49.3,49,47.5,45.7])],'roleG','小役対象G数')
+    ]
+  }
+  models.lyco={
+    name:'スマスロ リコリス・リコイル',manual:true,settings:[1,2,3,4,5,6],
+    intro:'通常時のデータを手入力。ATは初当たりのみ。ATとCZの両方を入力した場合、CZは項目別表示のみです。共通15枚ベルはCZ・AT・ボーナスを除く通常時のみ数え、同じ区間を計測した場合に入力してください。',
+    sources:['https://nana-press.com/kaiseki/machine/1166/37201/','https://p.hisshobon.jp/machine/4770/1/116079'],
+    groups:[
+      g('AT初当たり',[f('at','AT初当たり',[328.8,323.4,312.1,288.3,271.6,256.7])]),
+      g('CZ',[f('cz','CZ突入',[198.7,196.9,191.3,183.3,175.9,169.4])]),
+      g('通常時の小役',[f('bell','共通15枚ベル',[95.8,95.8,95.8,87.6,83.2,79.1])])
+    ]
+  }
+  models.smartHanabi={
+    name:'スマスロ ハナビ',manual:true,
+    intro:'新ハナビとは別機種です。ボーナス中を除くゲーム数と回数を入力。風鈴はA・Bを別々に数えます。画像の自動読取は未対応です。',
+    sources:['https://p.hisshobon.jp/vpage/2749/4','https://hisshobon.com/machineinfo/88904/'],
+    groups:[
+      bonus([297.9,292.6,284.9,273.1],[394.8,358.1,313.6,282.5]),
+      g('小役',[f('bellA','風鈴A',[12.9,12.5,12.1,11.5]),f('bellB','風鈴B',[38.4,38.7,36.2,34.5]),f('cherryB','チェリーB',[307.7,306.2,300.6,297.9])])
+    ]
+  }
   function rounds(probs){
     const a=probs.map(x=>Math.floor(x*1000))
     const order=probs.map((p,i)=>({i,r:p*1000-a[i]})).sort((a,b)=>b.r-a.r||a.i-b.i)
@@ -58,10 +86,14 @@ const SlotJudge = (() => {
     const model=models[id]
     if(!model)return {error:'機種を選択してください。'}
     for(const n of Object.values(v))if(n!=null&&(!Number.isSafeInteger(n)||n<0||n>999999))return {error:'0〜999,999の整数を入力してください。'}
-    if(!v.games)return {error:'総プレイ数を入力してください。'}
+    if(!v.games)return {error:id==='lyco'?'通常時のG数を入力してください。':'総プレイ数を入力してください。'}
+    const settings=model.settings||standard
+    if(id==='disc'&&v.roleG!=null&&v.roleG<v.games)return {error:'小役対象G数はゲーム数以上にしてください。'}
     const sections=[],skipped=[]
     let used=0
     for(const group of model.groups){
+      const reference=id==='lyco'&&group.name==='CZ'&&v.at!=null
+      if(reference&&v.cz!=null)skipped.push('CZ（ATと重複するため参考表示）')
       const n=v[group.trials], fields=group.fields.filter(f=>v[f.key]!=null)
       if(!fields.length)continue
       if(n==null){skipped.push(group.name+'（対象G数なし）');continue}
@@ -77,7 +109,7 @@ const SlotJudge = (() => {
       const informative=fields.some(f=>new Set(f.p).size>1)
       if(informative)used++
       const max=Math.max(...logs)
-      sections.push({...group,n,fields,logs,scores:logs.map(x=>Math.exp(x-max)*100)})
+      sections.push({...group,n,fields,logs:reference?logs.map(()=>0):logs,scores:logs.map(x=>Math.exp(x-max)*100)})
     }
     if(!used)return {error:'設定差のある項目を1つ以上入力してください。'}
     const overall=probs(settings.map((_,i)=>sections.reduce((a,s)=>a+s.logs[i],0)))
@@ -115,6 +147,18 @@ const SlotJudge = (() => {
     }else if(id==='alex'&&valid(v.bb)&&valid(v.birdBB)){
       add('bbG',(v.bb+v.birdBB)*15,'BB前半・鳥BBの完走を前提')
     }
+    if(id==='disc'){
+      // マイスロの小数第2位までの表示から、表示誤差を±0.01として共通範囲を推定。
+      let lo=Math.max(1,v.games||0),hi=999999,seen=false
+      for(const k of ['three','water']){
+        const d=rates[k],n=v[k]
+        if(!valid(n)||!n||!Number.isFinite(d)||d<1)continue
+        seen=true
+        lo=Math.max(lo,Math.ceil(n*(d-.01)-1e-7))
+        hi=Math.min(hi,Math.floor(n*(d+.01)+1e-7))
+      }
+      if(seen&&lo<=hi)add('roleG',Math.floor((lo+hi)/2),'表示確率から概算（誤差±0.01）'+(lo===hi?'':'（'+lo+'〜'+hi+'G）'))
+    }
     return out
   }
   const panels={}
@@ -142,7 +186,7 @@ const SlotJudge = (() => {
       const scale=Math.min(1,1000/img.naturalWidth,7200/img.naturalHeight)
       const w=canvas.width=Math.round(img.naturalWidth*scale),h=canvas.height=Math.round(img.naturalHeight*scale)
       const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0,w,h)
-      const r=ThunderOCR.read(ctx.getImageData(0,0,w,h),id)
+      const r=(id==="disc"?MySlot:ThunderOCR).read(ctx.getImageData(0,0,w,h),id)
       if(!r)return null
       const previews={}
       for(const [k,[x,y,cw,ch]] of Object.entries(r.crops)){
@@ -155,9 +199,11 @@ const SlotJudge = (() => {
   }
   function createPanel(id){
     const model=models[id],root=document.createElement('div');root.id='thunder'
+    const settings=model.settings||standard
+    if(settings.length===6)root.className='tv-six'
     const $=q=>root.querySelector(q)
     const field=(key,label,isG=false)=>'<label class="tv-field" data-key="'+key+'"><span>'+label+'</span><span class="tv-crop"></span><span class="tv-input"><input type="text" name="'+key+'" inputmode="numeric" autocomplete="off" placeholder="—" aria-label="'+label+'"><small>'+(isG?'G':'回')+'</small></span></label>'
-    root.innerHTML='<section class="tv-start"><h2>'+model.name+'</h2><p>'+ (model.manual?'手入力で記録を比較できます。画像読み取りは未対応です。':'ユニメモの全体画像を読み取り、入力欄に反映します。画像は端末内で処理します。')+'</p>'+ (model.manual?'':'<input type="file" accept="image/*" id="judge-file" hidden><button type="button" id="judge-pick" class="save">ユニメモ画像を読み取る</button><p id="judge-note" role="status"></p>')+'</section><form novalidate><h2>実測データ</h2><p>未計測は空欄、計測して0回なら0。対象G数が不明な項目は総合判別から除外します。</p>'+field('games','総プレイ数',true)+model.groups.map((gr,i)=>'<h3>'+gr.name+'</h3>'+(gr.trials==='games'?'':field(gr.trials,gr.label,true))+'<div class="grid">'+gr.fields.map(f=>field(f.key,f.label)).join('')+'</div>'+ (id==='alex'&&gr.trials==='bbG'?'<div class="grid">'+model.extra.map(f=>field(f.key,f.label)).join('')+'</div><button type="button" id="judge-alex-g">BB対象G数を計算（完走時）</button><p>総BB＋その他欄の鳥BBを15Gずつで計算。途中終了時は実際のG数に修正してください。</p>':'')).join('')+'<button type="submit" class="save">設定別の割合を計算</button><button type="button" id="judge-clear">入力をクリア</button><p id="judge-error" class="tv-alert" role="alert"></p></form><div id="judge-result" hidden></div><section class="tv-notes"><h3>計算方法と参照値</h3><p>設定1・2・5・6を均等な事前割合として、公表確率と実測回数を比較します。通常小役・ボーナス・RT等には相関があるため近似値です。実際の設定や将来の結果を保証しません。収支記録とは別で保存されません。</p>'+model.sources.map((url,i)=>'<a href="'+url+'" target="_blank" rel="noopener noreferrer">解析・参考資料 '+(i+1)+'</a><br>').join('')+'</section>'
+    root.innerHTML='<section class="tv-start"><h2>'+model.name+'</h2><p>'+ (model.intro||(model.manual?'手入力で記録を比較できます。画像読み取りは未対応です。':'ユニメモの全体画像を読み取り、入力欄に反映します。画像は端末内で処理します。'))+'</p>'+ (model.manual?'':'<input type="file" accept="image/*" id="judge-file" '+(id==='disc'?'multiple':'')+' hidden><button type="button" id="judge-pick" class="save">'+(id==='disc'?'マイスロ画像を選ぶ（複数可）':'ユニメモ画像を読み取る')+'</button><p id="judge-note" role="status"></p>')+'</section><form novalidate><h2>実測データ</h2><p>未計測は空欄、計測して0回なら0。対象G数が不明な項目は総合判別から除外します。</p>'+field('games',id==='lyco'?'通常時のG数':id==='disc'?'マイスロのゲーム数':'総プレイ数',true)+model.groups.map((gr,i)=>'<h3>'+gr.name+'</h3>'+(gr.trials==='games'?'':field(gr.trials,gr.label,true))+'<div class="grid">'+gr.fields.map(f=>field(f.key,f.label)).join('')+'</div>'+ (id==='alex'&&gr.trials==='bbG'?'<div class="grid">'+model.extra.map(f=>field(f.key,f.label)).join('')+'</div><button type="button" id="judge-alex-g">BB対象G数を計算（完走時）</button><p>総BB＋その他欄の鳥BBを15Gずつで計算。途中終了時は実際のG数に修正してください。</p>':'')).join('')+'<button type="submit" class="save">設定別の割合を計算</button><button type="button" id="judge-clear">入力をクリア</button><p id="judge-error" class="tv-alert" role="alert"></p></form><div id="judge-result" hidden></div><section class="tv-notes"><h3>計算方法と参照値</h3><p>設定'+settings.join('・')+'を均等な事前割合として、公表確率と実測回数を比較します。通常小役・ボーナス・RT等には相関があるため近似値です。実際の設定や将来の結果を保証しません。収支記録とは別で保存されません。</p>'+model.sources.map((url,i)=>'<a href="'+url+'" target="_blank" rel="noopener noreferrer">解析・参考資料 '+(i+1)+'</a><br>').join('')+'</section>'
     const form=$('form'),inputs=[...form.querySelectorAll('input')],result=$('#judge-result'),err=$('#judge-error')
     const get=()=>Object.fromEntries(inputs.map(i=>[i.name,i.value.trim()===''?null:/^\d+$/.test(i.value.trim())?Number(i.value.trim()):NaN]))
     const rates={},automatic=new Map(),manual=new Set()
@@ -175,8 +221,20 @@ const SlotJudge = (() => {
           if(r[key])automatic.set(key,r[key])
           else automatic.delete(key)
         }
-        hints[key].textContent=manual.has(key)?'手入力を使用':r[key]?'自動推定：'+r[key].source:'対象G数は手入力できます。'
+        hints[key].textContent=id==='disc'&&!manual.has(key)&&!r[key]?'小役対象G数を入力するか、下の回数と表示確率（小数2桁）を確認してください。':manual.has(key)?'手入力を使用':r[key]?'自動推定：'+r[key].source:'対象G数は手入力できます。'
       }
+    }
+    if(id==='disc'){
+      const grid=document.createElement('div')
+      grid.className='grid'
+      for(const {key,label} of model.groups[1].fields){
+        const item=document.createElement('label')
+        item.className='tv-field'
+        item.innerHTML='<span>'+label+' 1／</span><span class="tv-input"><input inputmode="decimal" placeholder="例 48.09"></span>'
+        rates[key]=item.querySelector('input')
+        grid.append(item)
+      }
+      form.querySelector('button[type=submit]').before(grid)
     }
     const oldButton=$('#judge-alex-g')
     if(oldButton){oldButton.nextElementSibling?.remove();oldButton.remove()}
@@ -221,8 +279,15 @@ const SlotJudge = (() => {
         const selectedFile=file.files[0];if(!selectedFile)return
         chooser.disabled=true;note.textContent='読み取り中…';invalidate()
         try{
-          const r=await scan(selectedFile,id)
-          if(!r){note.textContent='画像を読み取れませんでした。機種と画像の全体表示を確認するか、手入力してください。';return}
+          let r
+          if(id==='disc'){
+            const parts=[]
+            for(const image of Array.from(file.files)){
+              try{parts.push(await scan(image,id))}catch{parts.push(null)}
+            }
+            if(parts.some(Boolean))r=MySlot.merge(parts)
+          }else r=await scan(selectedFile,id)
+          if(!r||!Object.keys(r.values).length){note.textContent='画像を読み取れませんでした。機種と画像の全体表示を確認するか、手入力してください。';return}
           if(inputs.some(i=>i.value.trim()!=='')&&!confirm('設定推測の入力を新しい画像の数字に入れ替えますか？')){note.textContent='前の入力を残しました。';return}
           clear()
           let read=0
@@ -272,4 +337,3 @@ const SlotJudge = (() => {
   return {mount,analyze,models,inferTrials,automaticTrials}
 })()
 if(typeof module!=='undefined')module.exports=SlotJudge
-
