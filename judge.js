@@ -45,6 +45,15 @@ const SlotJudge = (() => {
     return w.map(x=>x/sum)
   }
   function countTerm(count,p){return count===0?0:p>0?count*Math.log(p):-Infinity}
+  // Display-only: compare observed counts with the selected theoretical setting.
+  function evidenceStyle(n,k,ds,i){
+    if(!Number.isFinite(n)||n<=0||!Number.isFinite(k)||k<0||k>n||!ds||ds.every(d=>d===ds[0]))return ''
+    const p=1/ds[i],mu=n*p,sd=Math.sqrt(n*p*(1-p))
+    if(k===0&&Math.min(...ds)>=100)return ''
+    if(p===0)return k>0?' style="color:#f87171" title="基準値では出現しない項目"':''
+    const z=sd>0?(k-mu)/sd:0
+    return z>=1?' style="color:#4ade80" title="基準値より多い"':z<=-2&&mu>=5?' style="color:#f87171" title="基準値より大幅に少ない"':''
+  }
   function analyze(id,v){
     const model=models[id]
     if(!model)return {error:'機種を選択してください。'}
@@ -243,7 +252,8 @@ const SlotJudge = (() => {
       const r=analyze(id,v)
       if(r.error){err.textContent=r.error;return}
       const best=Math.max(...r.percentages)
-      result.innerHTML='<section><h2>設定推測</h2><div class="tv-mode"><button type="button" aria-pressed="true" data-mode="all">総合判別</button><button type="button" aria-pressed="false" data-mode="items">項目別分析</button></div><div data-panel="all"><div class="tv-prob-list">'+settings.map((s,i)=>'<div class="tv-prob-row '+(r.percentages[i]===best?'tv-best':'')+'"><span>設定'+s+'</span><span class="tv-prob-track"><i style="width:'+r.percentages[i]+'%"></i></span><strong>'+r.percentages[i].toFixed(1)+'<small>%</small></strong></div>').join('')+'</div><div class="tv-prob-total"><span>設定別の推定割合</span><b>合計 100.0%</b></div></div><div data-panel="items" hidden>'+r.sections.map(g=>'<h3>'+g.name+'（'+g.n.toLocaleString()+'G）</h3><table class="tv-scores"><thead><tr>'+settings.map(s=>'<th>設定'+s+'</th>').join('')+'</tr></thead><tbody><tr>'+g.scores.map(s=>'<td class="'+(s===100?'tv-best':'')+'">'+s.toFixed(1)+'<span class="tv-track"><i style="width:'+s+'%"></i></span></td>').join('')+'</tr></tbody></table><table class="tv-detail"><thead><tr><th>実測</th><th>回数</th><th>出現率</th></tr></thead><tbody>'+g.fields.map(f=>'<tr><th>'+f.label+'</th><td>'+v[f.key]+'</td><td>'+(v[f.key]?'1/'+(g.n/v[f.key]).toFixed(1):'0回')+'</td></tr>').join('')+'</tbody></table><details><summary>設定別の基準値</summary><table><thead><tr><th>項目</th>'+settings.map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+g.fields.map(f=>'<tr><th>'+f.label+'</th>'+f.p.map(d=>'<td>'+(Number.isFinite(d)?'1/'+d:'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></details>').join('')+'<p>各グループの最大尤度を100とした相対値です。</p></div><p>均等な事前割合による近似値。少ないゲーム数では大きく変動します。</p>'+(r.skipped.length?'<p class="tv-alert">判別に未使用：'+r.skipped.join('、')+'</p>':'')+'</section>'
+      const bestIndex=r.percentages.indexOf(best)
+      result.innerHTML='<section><h2>設定推測</h2><div class="tv-mode"><button type="button" aria-pressed="true" data-mode="all">総合判別</button><button type="button" aria-pressed="false" data-mode="items">項目別分析</button></div><div data-panel="all"><div class="tv-prob-list">'+settings.map((s,i)=>'<div class="tv-prob-row '+(r.percentages[i]===best?'tv-best':'')+'"><span>設定'+s+'</span><span class="tv-prob-track"><i style="width:'+r.percentages[i]+'%"></i></span><strong>'+r.percentages[i].toFixed(1)+'<small>%</small></strong></div>').join('')+'</div><div class="tv-prob-total"><span>設定別の推定割合</span><b>合計 100.0%</b></div></div><div data-panel="items" hidden>'+r.sections.map(g=>'<h3>'+g.name+'（'+g.n.toLocaleString()+'G）</h3><table class="tv-scores"><thead><tr>'+settings.map(s=>'<th>設定'+s+'</th>').join('')+'</tr></thead><tbody><tr>'+g.scores.map(s=>'<td class="'+(s===100?'tv-best':'')+'">'+s.toFixed(1)+'<span class="tv-track"><i style="width:'+s+'%"></i></span></td>').join('')+'</tr></tbody></table><table class="tv-detail"><thead><tr><th>実測</th><th>回数</th><th>出現率</th></tr></thead><tbody>'+g.fields.map(f=>'<tr><th>'+f.label+'</th><td'+evidenceStyle(g.n,v[f.key],f.p,bestIndex)+'>'+v[f.key]+'</td><td'+evidenceStyle(g.n,v[f.key],f.p,bestIndex)+'>'+(v[f.key]?'1/'+(g.n/v[f.key]).toFixed(1):'0回')+'</td></tr>').join('')+'</tbody></table><details><summary>設定別の基準値</summary><table><thead><tr><th>項目</th>'+settings.map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+g.fields.map(f=>'<tr><th>'+f.label+'</th>'+f.p.map(d=>'<td>'+(Number.isFinite(d)?'1/'+d:'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></details>').join('')+'<p>色は総合推定の最上位設定（設定'+settings[bestIndex]+'）との比較：緑＝多い、赤＝大幅に少ない、白＝標準・判断保留。希少役の0回は赤にしません。</p><p>各グループの最大尤度を100とした相対値です。</p></div><p>均等な事前割合による近似値。少ないゲーム数では大きく変動します。</p>'+(r.skipped.length?'<p class="tv-alert">判別に未使用：'+r.skipped.join('、')+'</p>':'')+'</section>'
       if(id==='versus'){
         const panel=result.querySelector('[data-panel="all"]')
         const p=r.percentages
