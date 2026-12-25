@@ -49,19 +49,23 @@ const ThunderOCR = (() => {
       hanabi:[11,20,4,4,2],
       alex:[4,18,11,6]
     }
-    const lengths = patterns[machine]
-    if (!lengths) return null
+    const primary = patterns[machine]
+    if (!primary) return null
     let layout
+    const variants = machine==='thunder' ? [primary,[10,13,4]] : [primary]
+    for (const lengths of variants) {
     for (let i=0; i+lengths.length<bars.length; i++) {
       const b = bars.slice(i,i+lengths.length+1)
       const steps = lengths.map((n,j)=>(b[j+1][0]-b[j][1])/n)
       const step = steps.reduce((a,b)=>a+b,0)/steps.length
       if (steps.every(t=>Math.abs(t-step)<.055*step) &&
           b.every(([y,z],j)=>(machine!=="thunder"&&j===0)||Math.abs((z-y)/step-1.16)<.17) &&
-          step>18 && step<w*.12) {layout={b,step};break}
+          step>18 && step<w*.12) {layout={b,step,lengths};break}
+    }
+    if (layout) break
     }
     if (!layout) return null
-    const {b,step} = layout, u = step/27.8
+    const {b,step,lengths} = layout, u = step/27.8
     const bi = machine==="thunder"?0:1
     const bandY = Math.floor((b[bi][0]+b[bi][1])/2)
     let end = w
@@ -122,20 +126,53 @@ const ThunderOCR = (() => {
       if (value.length>1 && value[0]==='0') return null
       return Number(value)
     }
-    const values = {}, crops = {}
+    function ratio(y) {
+      const top=Math.round(y-step*.39), bottom=Math.round(y+step*.39)
+      if(top<1||bottom>=h-1)return null
+      const cols=spans(left,right,x=>{for(let j=top;j<bottom;j++)if(dark(x,j))return true;return false})
+      if(cols.length<5||cols.length>10)return null
+      const boxes=cols.map(([a,b])=>{
+        let t=bottom,z=top
+        for(let x=a;x<b;x++)for(let j=top;j<bottom;j++)if(dark(x,j)){t=Math.min(t,j);z=Math.max(z,j+1)}
+        return {a,b,t,z}
+      })
+      const tall=boxes.filter(q=>q.z-q.t>=6*u)
+      if(tall.length<4)return null
+      const cy=(Math.min(...tall.map(q=>q.t))+Math.max(...tall.map(q=>q.z))-1)/2
+      let out=''
+      for(let i=0;i<boxes.length;i++){
+        const q=boxes[i],height=(q.z-q.t)/u
+        if(i===1){if(height<6||height>13)return null;out+='/';continue}
+        if(height<3.5){out+='.';continue}
+        const {digit,best,gap}=classify((q.a+q.b-1)/2,cy)
+        if(best>.12||gap<.009)return null
+        out+=digit
+      }
+      if(!/^1\/\d{1,6}\.\d$/.test(out))return null
+      const n=Number(out.slice(2))
+      return n>=1?n:null
+    }
+    const values = {}, crops = {}, rates={}
     function take(key,section,line) {
       const y = section<0 ? b[0][0]+(line-3.5)*step : b[section][1]+(line+.5)*step
       if (y < step*.5 || y > h-step*.5) return
       crops[key] = [left,Math.round(y-.4*step),right-left,Math.round(.8*step)]
       const n = number(y,key==='games')
       if (n != null) values[key]=n
+      if(machine!=='thunder' && ['rtA','rtB','rbOne','bbBell','bbCherry','bbMiss','bbSlant','bbBirdA','bbBirdB'].includes(key)){
+        const ry=y+step
+        const d=ratio(ry)
+        if(d!=null)rates[key]=d
+        crops[key+'Rate']=[left,Math.round(ry-.4*step),right-left,Math.round(.8*step)]
+      }
     }
     if (machine==='thunder') {
       take('games',-1,0)
       ;['bellA','bellB','melon','cherryA','cherryB'].forEach((k,i)=>take(k,0,i*2))
       ;['total','bb','vbb','red','rb'].forEach((k,i)=>take(k,1,i*2))
       take('special',1,11)
-      ;['bbBellB','bbBellC','reach'].forEach((k,i)=>take(k,2,i*2))
+      ;['bbBellB','bbBellC'].forEach((k,i)=>take(k,2,i*2))
+      if(lengths[2]===5)take('reach',2,4)
     } else {
       take('games',0,0)
       if (machine==='alex') {
@@ -158,6 +195,7 @@ const ThunderOCR = (() => {
     // 合計が合わなければ、どの値も推測で補わない。
     const {total,bb,vbb,red,rb} = values
     const warnings = []
+    if(machine==='thunder'&&lengths[2]===4)warnings.push('BB中リーチ目の行がない形式です。該当欄は空欄にしました。')
     if (total != null && bb != null && rb != null && total !== bb+rb)
       warnings.push('総ボーナスとBB・RBの合計が一致しません。')
     if (bb != null && vbb != null && red != null && bb !== vbb+red)
@@ -169,8 +207,9 @@ const ThunderOCR = (() => {
     }
     for (const key of ['total','vbb','red']) { delete values[key]; delete crops[key] }
     if (Object.keys(values).length < 3) return null
-    return {values,crops,warnings}
+    return {values,crops,warnings,rates}
   }
   return {read}
 })()
 if (typeof module !== 'undefined') module.exports = ThunderOCR
+

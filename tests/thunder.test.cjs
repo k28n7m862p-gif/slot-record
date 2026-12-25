@@ -98,3 +98,18 @@ test('大きな試行数でも数値が消失せず丸め後の合計は100%',()
     assert.equal(r.percentages.reduce((a,b)=>a+Math.round(b*10),0),1000)
   }
 })
+
+test('BB中リーチ目の行が省略された形式も読み取る',()=>{
+ const width=360,height=1300,data=new Uint8ClampedArray(width*height*4).fill(255)
+ const rect=(x,y,w,h,r=0,g=0,b=0)=>{for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)data.set([r,g,b],(j*width+i)*4)}
+ for(const y of [260,570,964,1107])rect(8,y,344,32,230,163,46)
+ const digit=['.###.','#...#','#...#','#...#','#...#','#...#','#...#','#...#','.###.']
+ for(const y of [306,362,417,473,529]){
+  rect(335,y-5,11,11)
+  digit.forEach((row,j)=>[...row].forEach((c,i)=>{if(c==='#')rect(329+i,y-4+j,1,1)}))
+ }
+ const r=ocr.read({width,height,data})
+ assert.equal(r.values.bellA,0)
+ assert.equal(r.values.reach,undefined)
+ assert.match(r.warnings.join(' '),/行がない形式/)
+})

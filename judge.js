@@ -75,6 +75,39 @@ const SlotJudge = (() => {
     if(!overall)return {error:'入力された内容の組み合わせを確認してください。'}
     return {percentages:rounds(overall),sections,skipped}
   }
+  // 表示確率は小数第1位に丸められるため、逆算時は成立し得る整数Gの範囲も保持。
+  function inferTrials(count,rate){
+    if(!Number.isSafeInteger(count)||count<=0||!Number.isFinite(rate)||rate<1)return null
+    const lo=Math.max(count,Math.ceil(count*(rate-.05)-1e-8))
+    const hi=Math.ceil(count*(rate+.05)-1e-8)-1
+    if(hi<lo||hi>999999)return null
+    return {value:Math.min(hi,Math.max(lo,Math.round(count*rate))),lo,hi}
+  }
+  function automaticTrials(id,v,rates={}){
+    const out={},valid=n=>Number.isSafeInteger(n)&&n>=0&&n<=999999
+    const add=(k,value,source)=>{if(valid(value))out[k]={value,source}}
+    const fromRate=(key,count)=>{
+      const r=inferTrials(v[count],rates[count])
+      if(r)add(key,r.value,'表示確率から逆算'+(r.lo===r.hi?'（'+r.lo+'G）':'（'+r.lo+'〜'+r.hi+'G、代表値）'))
+      return r
+    }
+    if(id==='hanabi'||id==='versus'){
+      if(valid(v.bb))add('bbG',v.bb*(id==='hanabi'?29:25),'BB完走・通常の手順を前提')
+      fromRate('rtAG','rtA');fromRate('rtBG','rtB')
+      const r=fromRate('rbG','rbOne')
+      if(valid(v.rb)&&valid(v.rbOne)&&(v.rbMiss==null||valid(v.rbMiss))&&(v.rbPank==null||valid(v.rbPank))){
+        const miss=v.rbMiss??0,pank=v.rbPank??0
+        const n=8*v.rb+v.rbOne+miss-pank
+        if(pank<=v.rb&&n>=8*(v.rb-pank)+12*pank&&n<=12*v.rb){
+          if(!r||n>=r.lo&&n<=r.hi)add('rbG',n,'8入賞＋1枚役・ハズレ−パンク（'+pank+'回）で推定'+(v.rbMiss==null?'・ハズレ未入力は0扱い':'')+(v.rbPank==null?'・パンク未入力は0扱い':'')+(pank?'・各パンク1入賞不足を仮定':''))
+          else out.rbG.source+='・回数からの推定と不一致。要確認'
+        }
+      }
+    }else if(id==='alex'&&valid(v.bb)&&valid(v.birdBB)){
+      add('bbG',(v.bb+v.birdBB)*15,'BB前半・鳥BBの完走を前提')
+    }
+    return out
+  }
   const panels={}
   let selected='thunder',wrapper
   function mount(view){
@@ -118,34 +151,60 @@ const SlotJudge = (() => {
     root.innerHTML='<section class="tv-start"><h2>'+model.name+'</h2><p>'+ (model.manual?'手入力で記録を比較できます。画像読み取りは未対応です。':'ユニメモの全体画像を読み取り、入力欄に反映します。画像は端末内で処理します。')+'</p>'+ (model.manual?'':'<input type="file" accept="image/*" id="judge-file" hidden><button type="button" id="judge-pick" class="save">ユニメモ画像を読み取る</button><p id="judge-note" role="status"></p>')+'</section><form novalidate><h2>実測データ</h2><p>未計測は空欄、計測して0回なら0。対象G数が不明な項目は総合判別から除外します。</p>'+field('games','総プレイ数',true)+model.groups.map((gr,i)=>'<h3>'+gr.name+'</h3>'+(gr.trials==='games'?'':field(gr.trials,gr.label,true))+'<div class="grid">'+gr.fields.map(f=>field(f.key,f.label)).join('')+'</div>'+ (id==='alex'&&gr.trials==='bbG'?'<div class="grid">'+model.extra.map(f=>field(f.key,f.label)).join('')+'</div><button type="button" id="judge-alex-g">BB対象G数を計算（完走時）</button><p>総BB＋その他欄の鳥BBを15Gずつで計算。途中終了時は実際のG数に修正してください。</p>':'')).join('')+'<button type="submit" class="save">設定別の割合を計算</button><button type="button" id="judge-clear">入力をクリア</button><p id="judge-error" class="tv-alert" role="alert"></p></form><div id="judge-result" hidden></div><section class="tv-notes"><h3>計算方法と参照値</h3><p>設定1・2・5・6を均等な事前割合として、公表確率と実測回数を比較します。通常小役・ボーナス・RT等には相関があるため近似値です。実際の設定や将来の結果を保証しません。収支記録とは別で保存されません。</p>'+model.sources.map((url,i)=>'<a href="'+url+'" target="_blank" rel="noopener noreferrer">解析・参考資料 '+(i+1)+'</a><br>').join('')+'</section>'
     const form=$('form'),inputs=[...form.querySelectorAll('input')],result=$('#judge-result'),err=$('#judge-error')
     const get=()=>Object.fromEntries(inputs.map(i=>[i.name,i.value.trim()===''?null:/^\d+$/.test(i.value.trim())?Number(i.value.trim()):NaN]))
+    const rates={},automatic=new Map(),manual=new Set()
+    const targets=model.groups.map(g=>g.trials).filter(k=>k!=='games')
+    const hints={}
     function invalidate(){result.hidden=true;err.textContent=''}
-    form.addEventListener('input',invalidate)
-    function clear(){inputs.forEach(i=>i.value='');root.querySelectorAll('.tv-crop').forEach(c=>c.replaceChildren());invalidate();if($('#judge-note'))$('#judge-note').textContent=''}
-    $('#judge-clear').onclick=()=>{clear();if($('#judge-file'))$('#judge-file').value=''}
-    function alexG(){
-      const v=get()
-      if(v.bb!=null&&v.birdBB!=null&&Number.isSafeInteger(v.bb)&&Number.isSafeInteger(v.birdBB)&&v.bb>=0&&v.birdBB>=0){
-        form.elements.bbG.value=(v.bb+v.birdBB)*15;invalidate()
+    function refreshAuto(){
+      const state=get()
+      if(form.elements.rbPank)state.rbPank=form.elements.rbPank.value.trim()===''?null:Number(form.elements.rbPank.value)
+      const r=automaticTrials(id,state,Object.fromEntries(Object.entries(rates).map(([k,i])=>[k,i.value.trim()===''?NaN:Number(i.value)])))
+      for(const key of targets){
+        const input=form.elements[key]
+        if(!manual.has(key)){
+          input.value=r[key]?.value??''
+          if(r[key])automatic.set(key,r[key])
+          else automatic.delete(key)
+        }
+        hints[key].textContent=manual.has(key)?'手入力を使用':r[key]?'自動推定：'+r[key].source:'対象G数は手入力できます。'
       }
     }
-    if(id==='alex')$('#judge-alex-g').onclick=alexG
-    if(id==='versus'){
-      const bb=form.elements.bbG
-      const btn=document.createElement('button');btn.type='button';btn.textContent='BB対象G数を計算（25G／回）'
-      bb.closest('label').after(btn)
-      btn.onclick=()=>{const v=get();if(Number.isSafeInteger(v.bb)&&v.bb>=0){bb.value=v.bb*25;invalidate()}}
+    const oldButton=$('#judge-alex-g')
+    if(oldButton){oldButton.nextElementSibling?.remove();oldButton.remove()}
+    for(const key of targets){
+      const input=form.elements[key],label=input.closest('label')
+      const hint=document.createElement('p');hint.className='tv-auto-note';hints[key]=hint
+      const reset=document.createElement('button');reset.type='button';reset.textContent='自動計算に戻す'
+      reset.onclick=()=>{manual.delete(key);refreshAuto();invalidate()}
+      label.after(hint,reset)
+    }
+    if(id==='versus'||id==='hanabi'){
       for(const [key,count] of [['rtAG','rtA'],['rtBG','rtB'],['rbG','rbOne']]){
-        const target=form.elements[key],label=document.createElement('label')
-        label.textContent='表示確率 1／'
-        const rate=document.createElement('input');rate.type='text';rate.inputMode='decimal';rate.placeholder='例：6.1';label.append(rate)
-        const b=document.createElement('button');b.type='button';b.textContent='表示確率から対象G数を逆算'
-        target.closest('label').after(label,b)
-        b.onclick=()=>{const n=get()[count],d=Number(rate.value);if(Number.isSafeInteger(n)&&n>0&&Number.isFinite(d)&&d>=1){target.value=Math.round(n*d);invalidate()}else{err.textContent='成立回数と表示確率を確認してください。'}}
-        rate.addEventListener('input',invalidate)
-        $('#judge-clear').addEventListener('click',()=>rate.value='')
+        const label=document.createElement('label');label.className='tv-field tv-rate-field'
+        label.innerHTML='<span>'+ (key==='rbG'?'1枚役':'ハズレ')+' の表示確率（1／）</span><span class="tv-crop"></span><span class="tv-input"><input type="text" inputmode="decimal" placeholder="例：6.1" aria-label="表示確率"><small>倍</small></span>'
+        const rate=label.querySelector('input');rates[count]=rate
+        form.elements[key].closest('label').after(label)
       }
+      const label=document.createElement('label');label.className='tv-field'
+      label.innerHTML='<span>RBパンク回数（任意）</span><span class="tv-input"><input name="rbPank" type="text" inputmode="numeric" placeholder="0" aria-label="RBパンク回数"><small>回</small></span>'
+      form.elements.rbG.closest('label').after(label)
+      const note=document.createElement('p');note.textContent='1枚役を獲得しない前提。パンク時は1入賞不足として概算します。実際のG数が分かる場合は上書きしてください。'
+      label.after(note)
     }
-
+    form.addEventListener('input',e=>{
+      const name=e.target.name
+      if(targets.includes(name)){if(e.target.value.trim()==='')manual.delete(name);else manual.add(name)}
+      refreshAuto();invalidate()
+    })
+    function clear(){
+      inputs.forEach(i=>i.value='');Object.values(rates).forEach(i=>i.value='')
+      if(form.elements.rbPank)form.elements.rbPank.value=''
+      manual.clear();automatic.clear()
+      root.querySelectorAll('.tv-crop').forEach(c=>c.replaceChildren());refreshAuto();invalidate()
+      if($('#judge-note'))$('#judge-note').textContent=''
+    }
+    $('#judge-clear').onclick=()=>{clear();if($('#judge-file'))$('#judge-file').value=''}
+    refreshAuto()
     if(!model.manual){
       const chooser=$('#judge-pick'),file=$('#judge-file'),note=$('#judge-note')
       chooser.onclick=()=>file.click()
@@ -155,20 +214,33 @@ const SlotJudge = (() => {
         try{
           const r=await scan(selectedFile,id)
           if(!r){note.textContent='画像を読み取れませんでした。機種と画像の全体表示を確認するか、手入力してください。';return}
+          if(inputs.some(i=>i.value.trim()!=='')&&!confirm('設定推測の入力を新しい画像の数字に入れ替えますか？')){note.textContent='前の入力を残しました。';return}
           clear()
           let read=0
           for(const i of inputs){
             const n=r.values[i.name];if(n!=null){i.value=n;read++}
             if(r.previews[i.name])i.closest('label').querySelector('.tv-crop').append(r.previews[i.name])
           }
+          for(const [k,i] of Object.entries(rates)){
+            if(r.rates?.[k]!=null)i.value=r.rates[k]
+            if(r.previews[k+'Rate'])i.closest('label').querySelector('.tv-crop').append(r.previews[k+'Rate'])
+          }
+          refreshAuto()
           note.textContent=read+'項目を読み取りました。元画像と照合し、誤りや不足を修正してください。'+(r.warnings.length?' '+r.warnings.join(' '):'')
-          if(id==='alex'&&form.elements.bbG.value==='')note.textContent+=' BB完走時は対象G数の計算ボタンを使えます。'
+          if(targets.some(k=>form.elements[k].value===''))note.textContent+=' 自動計算できない対象G数は空欄です。'
         }catch(e){note.textContent='画像を開けませんでした。手入力でも利用できます。'}
         finally{chooser.disabled=false;file.value=''}
       }
     }
     form.onsubmit=e=>{
-      e.preventDefault();const v=get(),r=analyze(id,v);invalidate()
+      e.preventDefault();refreshAuto();invalidate()
+      const v=get()
+      if(form.elements.rbPank&&form.elements.rbPank.value.trim()!==''){
+        const p=Number(form.elements.rbPank.value)
+        if(!Number.isSafeInteger(p)||p<0||v.rb==null||p>v.rb){err.textContent='RBパンク回数はRB回数以下の整数を入力してください。';return}
+      }
+      if(Object.values(rates).some(i=>i.value.trim()!==''&&(!Number.isFinite(Number(i.value))||Number(i.value)<1))){err.textContent='表示確率は1以上の数値を入力してください。';return}
+      const r=analyze(id,v)
       if(r.error){err.textContent=r.error;return}
       const best=Math.max(...r.percentages)
       result.innerHTML='<section><h2>設定推測</h2><div class="tv-mode"><button type="button" aria-pressed="true" data-mode="all">総合判別</button><button type="button" aria-pressed="false" data-mode="items">項目別分析</button></div><div data-panel="all"><div class="tv-prob-list">'+settings.map((s,i)=>'<div class="tv-prob-row '+(r.percentages[i]===best?'tv-best':'')+'"><span>設定'+s+'</span><span class="tv-prob-track"><i style="width:'+r.percentages[i]+'%"></i></span><strong>'+r.percentages[i].toFixed(1)+'<small>%</small></strong></div>').join('')+'</div><div class="tv-prob-total"><span>設定別の推定割合</span><b>合計 100.0%</b></div></div><div data-panel="items" hidden>'+r.sections.map(g=>'<h3>'+g.name+'（'+g.n.toLocaleString()+'G）</h3><table class="tv-scores"><thead><tr>'+settings.map(s=>'<th>設定'+s+'</th>').join('')+'</tr></thead><tbody><tr>'+g.scores.map(s=>'<td class="'+(s===100?'tv-best':'')+'">'+s.toFixed(1)+'<span class="tv-track"><i style="width:'+s+'%"></i></span></td>').join('')+'</tr></tbody></table><table class="tv-detail"><thead><tr><th>実測</th><th>回数</th><th>出現率</th></tr></thead><tbody>'+g.fields.map(f=>'<tr><th>'+f.label+'</th><td>'+v[f.key]+'</td><td>'+(v[f.key]?'1/'+(g.n/v[f.key]).toFixed(1):'0回')+'</td></tr>').join('')+'</tbody></table><details><summary>設定別の基準値</summary><table><thead><tr><th>項目</th>'+settings.map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+g.fields.map(f=>'<tr><th>'+f.label+'</th>'+f.p.map(d=>'<td>'+(Number.isFinite(d)?'1/'+d:'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></details>').join('')+'<p>各グループの最大尤度を100とした相対値です。</p></div><p>均等な事前割合による近似値。少ないゲーム数では大きく変動します。</p>'+(r.skipped.length?'<p class="tv-alert">判別に未使用：'+r.skipped.join('、')+'</p>':'')+'</section>'
@@ -176,7 +248,7 @@ const SlotJudge = (() => {
         const panel=result.querySelector('[data-panel="all"]')
         const p=r.percentages
         const fmt=n=>n.toFixed(1)+'%'
-        panel.insertAdjacentHTML('beforeend','<h3>バーサス詳細判別</h3><table class="tv-detail"><tbody><tr><th>奇数設定（1・5）</th><td>'+fmt(p[0]+p[2])+'</td></tr><tr><th>偶数設定（2・6）</th><td>'+fmt(p[1]+p[3])+'</td></tr><tr><th>設定1・2</th><td>'+fmt(p[0]+p[1])+'</td></tr><tr><th>設定5・6</th><td>'+fmt(p[2]+p[3])+'</td></tr></tbody></table><h3>項目ごとの推定割合</h3><table class="tv-detail"><thead><tr><th>項目</th><th>偶数</th><th>5・6</th></tr></thead><tbody>'+r.sections.map(g=>{const q=probs(g.logs);return '<tr><th>'+g.name+'</th><td>'+fmt(100*(q[1]+q[3]))+'</td><td>'+fmt(100*(q[2]+q[3]))+'</td></tr>'}).join('')+'</tbody></table><p>各項目の割合は均等な事前割合による参考値です。</p>')
+        panel.insertAdjacentHTML('beforeend','<h3>バーサス詳細判別</h3><table class="tv-detail"><tbody><tr><th>奇数設定（1・5）</th><td>'+fmt(p[0]+p[2])+'</td></tr><tr><th>偶数設定（2・6）</th><td>'+fmt(p[1]+p[3])+'</td></tr><tr><th>設定1・2</th><td>'+fmt(p[0]+p[1])+'</td></tr><tr><th>設定5・6</th><td>'+fmt(p[2]+p[3])+'</td></tr></tbody></table><h3>項目ごとの推定割合</h3><table class="tv-detail"><thead><tr><th>項目</th><th>偶数</th><th>5・6</th></tr></thead><tbody>'+r.sections.flatMap(g=>{const row=(name,q)=>'<tr><th>'+name+'</th><td>'+fmt(100*(q[1]+q[3]))+'</td><td>'+fmt(100*(q[2]+q[3]))+'</td></tr>';const rows=[row(g.name,probs(g.logs))];if(['bbG','rtAG','rtBG','rbG'].includes(g.trials)&&g.fields.length>1)for(const f of g.fields){const q=probs(f.p.map(d=>countTerm(v[f.key],1/d)+countTerm(g.n-v[f.key],1-1/d)));if(q)rows.push(row('・'+f.label,q))}return rows}).join('')+'</tbody></table><p>各項目の割合は均等な事前割合による参考値です。内訳は総合判別に重複加算しません。</p>')
       }
       result.hidden=false
       result.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
@@ -187,6 +259,7 @@ const SlotJudge = (() => {
     }
     return root
   }
-  return {mount,analyze,models}
+  return {mount,analyze,models,inferTrials,automaticTrials}
 })()
 if(typeof module!=='undefined')module.exports=SlotJudge
+

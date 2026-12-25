@@ -32,3 +32,21 @@ test('大規模カウントでも確率を正規化',()=>{
  const r=analyze('alex',{games:900000,bb:3000,rb:2500,feather:70000,bbG:45000,bbBirdC:200})
  assert.equal(r.percentages.reduce((n,p)=>n+Math.round(p*10),0),1000)
 })
+
+const {inferTrials,automaticTrials}=require('../judge.js')
+test('表示確率の丸め幅を考慮し、0回からはG数を逆算しない',()=>{
+ assert.deepEqual(inferTrials(34,4.9),{value:167,lo:165,hi:168})
+ assert.deepEqual(inferTrials(10,16.9),{value:169,lo:169,hi:169})
+ assert.equal(inferTrials(0,5),null)
+ assert.equal(inferTrials(10,0),null)
+})
+test('BBとRB完走、パンク、RTの総ゲーム数を推定する',()=>{
+ const r=automaticTrials('versus',{bb:12,rb:11,rbOne:11,rtA:34,rtB:30},{rtA:4.9,rtB:6.1,rbOne:9})
+ assert.deepEqual([r.bbG.value,r.rbG.value,r.rtAG.value,r.rtBG.value],[300,99,167,183])
+ assert.equal(automaticTrials('hanabi',{bb:9,rb:1,rbOne:5,rbPank:1}).rbG.value,12)
+ assert.equal(automaticTrials('hanabi',{bb:9,rb:11,rbOne:10}).bbG.value,261)
+ assert.equal(automaticTrials('alex',{bb:12,birdBB:2}).bbG.value,210)
+ assert.equal(automaticTrials('alex',{bb:12}).bbG,undefined)
+ assert.equal(automaticTrials('versus',{rb:1,rbOne:6,rbPank:1}).rbG,undefined)
+ assert.equal(automaticTrials('taco',{bb:12,rb:11}).bbG,undefined)
+})

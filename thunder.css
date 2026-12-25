@@ -80,3 +80,7 @@ nav button {min-width:0;font-size:clamp(12px,3.55vw,14px);white-space:nowrap}
   #thunder .tv-prob-row {grid-template-columns:44px minmax(0,1fr) 68px;gap:7px}
   #thunder .tv-prob-row strong {font-size:19px}
 }
+
+
+#thunder .tv-auto-note{font-size:12px;color:var(--muted,#777);margin:5px 0;overflow-wrap:anywhere}
+#thunder .tv-rate-field{margin-top:8px}
