@@ -68,6 +68,15 @@ const Thunder = (() => {
     for(let i=0;i<remain;i++) floor[order[i].i]++
     return floor.map(x=>x/10)
   }
+  // Display-only: compare observed counts with the selected theoretical setting.
+  function evidenceStyle(n,k,ds,i){
+    if(!Number.isFinite(n)||n<=0||!Number.isFinite(k)||k<0||k>n||!ds||ds.every(d=>d===ds[0]))return ''
+    const p=1/ds[i],mu=n*p,sd=Math.sqrt(n*p*(1-p))
+    if(k===0&&Math.min(...ds)>=100)return ''
+    if(p===0)return k>0?' style="color:#f87171" title="基準値では出現しない項目"':''
+    const z=sd>0?(k-mu)/sd:0
+    return z>=1?' style="color:#4ade80" title="基準値より多い"':z<=-2&&mu>=5?' style="color:#f87171" title="基準値より大幅に少ない"':''
+  }
   function analyze(v) {
     for (const [k,n] of Object.entries(v)) {
       if (n != null && (!Number.isSafeInteger(n) || n < 0 || n > 999999))
@@ -330,7 +339,7 @@ const Thunder = (() => {
           ${settings.map(s=>'<button type="button">設定'+s+'</button>').join('')}
         </div>
         <table class="tv-detail"></table>
-        <p>「—」は対象外・未入力。チェリーAは設定差なし。合算は総BBとRBの両方を入力したときに表示します。</p>
+        <p>緑＝比較設定より多い、赤＝大幅に少ない、白＝標準・判断保留。希少役の0回は赤にしません。「—」は対象外・未入力。チェリーAは設定差なし。合算は総BBとRBの両方を入力したときに表示します。</p>
         <button type="button" class="tv-edit">入力に戻る</button>
       </section>`
     result.querySelectorAll('.tv-edit').forEach(btn=>btn.onclick=()=>panel.querySelector('form').scrollIntoView({block:'start'}))
@@ -346,7 +355,7 @@ const Thunder = (() => {
     const buttons = result.querySelectorAll('.tv-ref button')
     function show(i) {
       buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)))
-      const row = (name,k,trials,n) => `<tr><th scope="row">${name}</th><td>${rate(trials,n)}</td><td>1/${denominators[k][i].toFixed(1)}</td></tr>`
+      const row = (name,k,trials,n) => `<tr><th scope="row">${name}</th><td${evidenceStyle(trials,n,denominators[k],i)}>${rate(trials,n)}</td><td>1/${denominators[k][i].toFixed(1)}</td></tr>`
       result.querySelector('.tv-detail').innerHTML =
         '<thead><tr><th>項目</th><th>実測</th><th>設定'+settings[i]+'</th></tr></thead><tbody>'+
         sections.map((s,j)=>'<tr class="tv-sub"><th colspan="3">'+s.label+'　'+(s.trials!=null?fmt(s.trials)+'G':'—')+'</th></tr>'+
@@ -354,7 +363,7 @@ const Thunder = (() => {
           (j===0?row('合算','combined',v.games,total):'')).join('')+'</tbody>'
     }
     buttons.forEach((b,i)=>b.onclick=()=>show(i))
-    show(0)
+    show(probabilities.indexOf(best))
   }
   return {mount,analyze,rate,scan}
 })()
